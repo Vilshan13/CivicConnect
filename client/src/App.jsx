@@ -24,6 +24,10 @@ function App() {
   const [session, setSession] = useState(null)
   const [photoFile, setPhotoFile] = useState(null)
   const [photoPreview, setPhotoPreview] = useState('')
+  const [notifications, setNotifications] = useState([])
+  const [notificationsLoading, setNotificationsLoading] = useState(false)
+  const [notificationsError, setNotificationsError] = useState('')
+  const [markingNotificationId, setMarkingNotificationId] = useState(null)
   const photoInputRef = useRef(null)
   const isOfficer = session?.roles?.some((role) =>
     ['Officer', 'Administrator'].includes(role),
@@ -52,6 +56,33 @@ function App() {
   setReports(await response.json())
 }, [session?.accessToken, session?.roles])
 
+  const loadNotifications = useCallback(async () => {
+    if (!session?.accessToken || isOfficer) {
+      setNotifications([])
+      return
+    }
+
+    setNotificationsLoading(true)
+    setNotificationsError('')
+
+    try {
+      const response = await fetch('/api/notifications', {
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+      })
+
+      if (!response.ok) {
+        if (response.status === 401) throw new Error('Your sign-in expired. Please sign in again.')
+        throw new Error('Could not load notifications.')
+      }
+
+      setNotifications(await response.json())
+    } catch (loadError) {
+      setNotificationsError(loadError.message || 'Could not load notifications.')
+    } finally {
+      setNotificationsLoading(false)
+    }
+  }, [session?.accessToken, isOfficer])
+
  useEffect(() => {
   if (!session?.accessToken) return
 
@@ -60,6 +91,15 @@ function App() {
     .catch(() => setError('Could not connect to CivicConnect. Check that the API is running.'))
     .finally(() => setLoading(false))
 }, [loadReports, session?.accessToken])
+
+  useEffect(() => {
+    if (!session?.accessToken || isOfficer) {
+      setNotifications([])
+      return
+    }
+
+    loadNotifications()
+  }, [loadNotifications, session?.accessToken, isOfficer])
 
   useEffect(() => {
     if (!photoFile) {
@@ -156,6 +196,25 @@ function App() {
       setError(submitError.message || 'Something went wrong. Please try again.')
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function markNotificationAsRead(notificationId) {
+    setMarkingNotificationId(notificationId)
+    setNotificationsError('')
+
+    try {
+      const response = await fetch(`/api/notifications/${notificationId}/read`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+      })
+
+      if (!response.ok) throw new Error('Could not mark this update as read.')
+      await loadNotifications()
+    } catch (markError) {
+      setNotificationsError(markError.message || 'Could not update this notification.')
+    } finally {
+      setMarkingNotificationId(null)
     }
   }
 
@@ -362,6 +421,54 @@ function App() {
                 ))}
               </div>
             )}
+
+            <section className="notifications-section" aria-labelledby="notifications-title">
+              <div className="notifications-heading">
+                <div>
+                  <p className="eyebrow">Status changes from the council</p>
+                  <h3 id="notifications-title">Your updates</h3>
+                </div>
+                <div className="notifications-actions">
+                  <span className="report-count">
+                    {notifications.filter((notification) => !notification.isRead).length} unread
+                  </span>
+                  <button type="button" className="refresh-button" onClick={loadNotifications}>
+                    Refresh
+                  </button>
+                </div>
+              </div>
+
+              {notificationsError && <div className="notice error" role="alert">{notificationsError}</div>}
+              {notificationsLoading ? (
+                <p className="notification-empty">Loading updates…</p>
+              ) : notifications.length === 0 ? (
+                <p className="notification-empty">No updates yet. Status changes will appear here.</p>
+              ) : (
+                <div className="notification-list">
+                  {notifications.map((notification) => (
+                    <article
+                      className={`notification-item${notification.isRead ? '' : ' unread'}`}
+                      key={notification.id}
+                    >
+                      <div>
+                        <strong>{notification.reportTitle || `Report #${notification.reportId}`}</strong>
+                        <p>{notification.message}</p>
+                        <time>{new Date(notification.createdAtUtc).toLocaleString('en-LK')}</time>
+                      </div>
+                      {!notification.isRead && (
+                        <button
+                          type="button"
+                          disabled={markingNotificationId === notification.id}
+                          onClick={() => markNotificationAsRead(notification.id)}
+                        >
+                          {markingNotificationId === notification.id ? 'Saving…' : 'Mark read'}
+                        </button>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
           </section>
         </div>
       </main>

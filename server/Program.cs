@@ -164,6 +164,62 @@ app.MapPost("/api/auth/citizen-register",
     });
 });
 
+app.MapGet("/api/notifications", async Task<IResult> (
+    ClaimsPrincipal user,
+    AppDbContext db) =>
+{
+    var citizenId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+
+    if (string.IsNullOrWhiteSpace(citizenId))
+    {
+        return Results.Unauthorized();
+    }
+
+    var notifications = await db.CitizenNotifications
+        .Where(notification => notification.CitizenId == citizenId)
+        .OrderByDescending(notification => notification.CreatedAtUtc)
+        .Select(notification => new
+        {
+            notification.Id,
+            notification.ReportId,
+            reportTitle = notification.Report.Title,
+            notification.Message,
+            notification.CreatedAtUtc,
+            notification.IsRead
+        })
+        .ToListAsync();
+
+    return Results.Ok(notifications);
+})
+.RequireAuthorization(policy => policy.RequireRole("Citizen"));
+
+app.MapPatch("/api/notifications/{id:int}/read", async Task<IResult> (
+    int id,
+    ClaimsPrincipal user,
+    AppDbContext db) =>
+{
+    var citizenId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+
+    if (string.IsNullOrWhiteSpace(citizenId))
+    {
+        return Results.Unauthorized();
+    }
+
+    var notification = await db.CitizenNotifications
+        .FirstOrDefaultAsync(item => item.Id == id && item.CitizenId == citizenId);
+
+    if (notification is null)
+    {
+        return Results.NotFound();
+    }
+
+    notification.IsRead = true;
+    await db.SaveChangesAsync();
+
+    return Results.NoContent();
+})
+.RequireAuthorization(policy => policy.RequireRole("Citizen"));
+
 app.MapGet("/api/reports", async Task<IResult> (
     ClaimsPrincipal user,
     AppDbContext db) =>
@@ -261,6 +317,13 @@ app.MapPatch("/api/reports/{id:int}/status",
     }
 
     var previousStatus = report.Status;
+    var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+
+    if (previousStatus == request.Status && note is null)
+    {
+        return Results.Ok(report);
+    }
+
     report.Status = request.Status;
 
     db.ReportStatusHistories.Add(new ReportStatusHistory
@@ -268,9 +331,30 @@ app.MapPatch("/api/reports/{id:int}/status",
         ReportId = report.Id,
         PreviousStatus = previousStatus,
         NewStatus = report.Status,
-        Note = request.Note,
+        Note = note,
         ChangedAtUtc = DateTime.UtcNow
     });
+
+    if (!string.IsNullOrWhiteSpace(report.CitizenId))
+    {
+        var message = previousStatus == report.Status
+            ? $"There is an update on your report, {report.Status}."
+            : $"Your report status changed to {report.Status}.";
+
+        if (note is not null)
+        {
+            message = $"{message} {note}";
+        }
+
+        db.CitizenNotifications.Add(new CitizenNotification
+        {
+            CitizenId = report.CitizenId,
+            ReportId = report.Id,
+            Message = message,
+            CreatedAtUtc = DateTime.UtcNow,
+            IsRead = false
+        });
+    }
 
     await db.SaveChangesAsync();
 

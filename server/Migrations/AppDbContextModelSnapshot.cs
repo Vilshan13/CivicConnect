@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261125141237_LinkReportsToCitizens";
+    public override string LastMigrationId => "20261202042530_AddCitizenNotifications";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -89,6 +89,41 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("UserNameIndex");
 
                 b.ToTable("AspNetUsers");
+            });
+
+        modelBuilder.Entity("CivicConnect.Api.Models.CitizenNotification", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("CitizenId")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<bool>("IsRead")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("Message")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)");
+
+                b.Property<int>("ReportId")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CitizenId");
+
+                b.HasIndex("ReportId");
+
+                b.ToTable("CitizenNotifications");
             });
 
         modelBuilder.Entity("CivicConnect.Api.Models.Report", b =>
@@ -311,6 +346,25 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("UserId", "LoginProvider", "Name");
 
                 b.ToTable("AspNetUserTokens");
+            });
+
+        modelBuilder.Entity("CivicConnect.Api.Models.CitizenNotification", b =>
+            {
+                b.HasOne("CivicConnect.Api.Models.ApplicationUser", "Citizen")
+                    .WithMany()
+                    .HasForeignKey("CitizenId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("CivicConnect.Api.Models.Report", "Report")
+                    .WithMany()
+                    .HasForeignKey("ReportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Citizen");
+
+                b.Navigation("Report");
             });
 
         modelBuilder.Entity("CivicConnect.Api.Models.Report", b =>
