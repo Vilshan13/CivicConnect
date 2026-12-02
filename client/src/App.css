@@ -23,6 +23,23 @@ main,
   border-bottom: 1px solid #e5ebe5;
 }
 
+.dashboard-account {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.dashboard-account button {
+  padding: 8px 11px;
+  border: 1px solid #dfe7e1;
+  border-radius: 8px;
+  color: #38534b;
+  background: #fff;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
 .brand {
   display: inline-flex;
   align-items: center;
@@ -284,6 +301,16 @@ textarea { resize: vertical; min-height: 104px; line-height: 1.55; }
 .report-meta > span:first-child { color: #55766a; }
 .report-meta > span:first-child span { margin-right: 3px; font-size: 13px; }
 
+.officer-panel { margin-bottom: 54px; }
+.officer-report-card { padding: 18px; }
+.officer-update { display: grid; gap: 12px; margin-top: 16px; padding-top: 15px; border-top: 1px solid #eef2ee; }
+.officer-update .submit-button { margin-top: 0; }
+.status-history { margin-top: 13px; color: #647771; font-size: 11px; }
+.status-history summary { cursor: pointer; font-weight: 650; }
+.status-history ul { display: grid; gap: 8px; margin: 10px 0 0; padding-left: 18px; }
+.status-history li { padding-left: 2px; }
+.status-history time { display: block; margin-top: 3px; color: #8b9b94; font-size: 10px; }
+
 .empty-state {
   min-height: 180px;
   display: flex;
@@ -320,6 +347,7 @@ textarea { resize: vertical; min-height: 104px; line-height: 1.55; }
   .site-header, main, .site-footer { width: min(100% - 28px, 1160px); }
   .site-header { height: 68px; }
   .header-note { font-size: 10px; }
+  .dashboard-account { gap: 7px; }
   .intro { padding: 37px 0 27px; }
   .intro h1 { letter-spacing: -1.7px; }
   .intro-copy { font-size: 13px; }

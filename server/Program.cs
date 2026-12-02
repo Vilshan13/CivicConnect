@@ -27,9 +27,86 @@ builder.Services
     .AddEntityFrameworkStores<AppDbContext>();
 
 var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+{
+    var services = scope.ServiceProvider;
+    var roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
+    var userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
+
+    foreach (var roleName in new[] { "Citizen", "Officer", "Administrator" })
+    {
+        if (!await roleManager.RoleExistsAsync(roleName))
+        {
+            var result = await roleManager.CreateAsync(new IdentityRole(roleName));
+            if (!result.Succeeded)
+                throw new InvalidOperationException(
+                    string.Join(", ", result.Errors.Select(error => error.Description)));
+        }
+    }
+
+    var email = app.Configuration["OfficerSeed:Email"];
+    var password = app.Configuration["OfficerSeed:Password"];
+
+    if (!string.IsNullOrWhiteSpace(email) &&
+        !string.IsNullOrWhiteSpace(password))
+    {
+        var officer = await userManager.FindByEmailAsync(email);
+
+        if (officer is null)
+        {
+            officer = new ApplicationUser { UserName = email, Email = email };
+            var result = await userManager.CreateAsync(officer, password);
+
+            if (!result.Succeeded)
+                throw new InvalidOperationException(
+                    string.Join(", ", result.Errors.Select(error => error.Description)));
+        }
+
+        if (!await userManager.IsInRoleAsync(officer, "Officer"))
+        {
+            var result = await userManager.AddToRoleAsync(officer, "Officer");
+
+            if (!result.Succeeded)
+                throw new InvalidOperationException(
+                    string.Join(", ", result.Errors.Select(error => error.Description)));
+        }
+    }
+}
+
 app.UseStaticFiles();
 
 app.MapGroup("/api/auth").MapIdentityApi<ApplicationUser>();
+
+
+app.MapGet("/api/auth/me", async Task<IResult> (
+    ClaimsPrincipal user,
+    UserManager<ApplicationUser> userManager) =>
+{
+    var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+
+    if (string.IsNullOrWhiteSpace(userId))
+    {
+        return Results.Unauthorized();
+    }
+
+    var account = await userManager.FindByIdAsync(userId);
+
+    if (account is null)
+    {
+        return Results.Unauthorized();
+    }
+
+    var roles = await userManager.GetRolesAsync(account);
+
+    return Results.Ok(new
+    {
+        id = account.Id,
+        email = account.Email,
+        roles
+    });
+})
+.RequireAuthorization();
 
 app.MapPost("/api/auth/citizen-register",
     async Task<IResult> (
@@ -132,6 +209,19 @@ app.MapGet("/api/reports/{id:int}", async Task<IResult> (
     return Results.Ok(report);
 })
 .RequireAuthorization(policy => policy.RequireRole("Citizen"));
+
+app.MapGet("/api/officer/reports", async Task<IResult> (
+    AppDbContext db) =>
+{
+    var reports = await db.Reports
+        .Include(report => report.StatusHistory)
+        .OrderByDescending(report => report.CreatedAtUtc)
+        .ToListAsync();
+
+    return Results.Ok(reports);
+})
+.RequireAuthorization(policy =>
+    policy.RequireRole("Officer", "Administrator"));
 
 app.MapPatch("/api/reports/{id:int}/status",
     async Task<IResult> (

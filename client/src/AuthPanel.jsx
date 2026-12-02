@@ -47,9 +47,16 @@ export default function AuthPanel({ onAuthenticated }) {
       })
 
       const loginData = await readResponse(loginResponse, 'Login failed.')
+      const profileResponse = await fetch('/api/auth/me', {
+        headers: {
+          Authorization: `Bearer ${loginData.accessToken}`,
+        },
+      })
+      const profile = await readResponse(profileResponse, 'Could not load your account.')
 
       onAuthenticated({
-        email: cleanEmail,
+        email: profile.email || cleanEmail,
+        roles: profile.roles || [],
         accessToken: loginData.accessToken,
       })
     } catch (submitError) {

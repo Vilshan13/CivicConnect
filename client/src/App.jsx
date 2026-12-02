@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
 import AuthPanel from './AuthPanel'
 import LocationPicker from './LocationPicker'
+import OfficerDashboard from './OfficerDashboard'
 
 
 const emptyForm = {
@@ -24,19 +25,32 @@ function App() {
   const [photoFile, setPhotoFile] = useState(null)
   const [photoPreview, setPhotoPreview] = useState('')
   const photoInputRef = useRef(null)
+  const isOfficer = session?.roles?.some((role) =>
+    ['Officer', 'Administrator'].includes(role),
+  ) ?? false
 
   const loadReports = useCallback(async () => {
   if (!session?.accessToken) return
 
-  const response = await fetch('/api/reports', {
+  const endpoint = session.roles?.some((role) =>
+    ['Officer', 'Administrator'].includes(role),
+  )
+    ? '/api/officer/reports'
+    : '/api/reports'
+
+  const response = await fetch(endpoint, {
     headers: {
       Authorization: `Bearer ${session.accessToken}`,
     },
   })
 
-  if (!response.ok) throw new Error('Could not load reports.')
+  if (!response.ok) {
+    if (response.status === 401) throw new Error('Your sign-in expired. Please sign in again.')
+    if (response.status === 403) throw new Error('This account cannot view these reports.')
+    throw new Error('Could not load reports.')
+  }
   setReports(await response.json())
-}, [session?.accessToken])
+}, [session?.accessToken, session?.roles])
 
  useEffect(() => {
   if (!session?.accessToken) return
@@ -177,6 +191,19 @@ function App() {
     </div>
   )
 }
+
+  if (isOfficer) {
+    return (
+      <OfficerDashboard
+        session={session}
+        reports={reports}
+        loading={loading}
+        error={error}
+        onRefresh={loadReports}
+        onSignOut={() => setSession(null)}
+      />
+    )
+  }
 
   return (
     <div className="app-shell">
