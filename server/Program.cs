@@ -72,6 +72,43 @@ using (var scope = app.Services.CreateScope())
                     string.Join(", ", result.Errors.Select(error => error.Description)));
         }
     }
+
+    var administratorEmail = app.Configuration["AdministratorSeed:Email"];
+    var administratorPassword = app.Configuration["AdministratorSeed:Password"];
+
+    if (!string.IsNullOrWhiteSpace(administratorEmail) &&
+        !string.IsNullOrWhiteSpace(administratorPassword))
+    {
+        var administrator = await userManager.FindByEmailAsync(administratorEmail);
+
+        if (administrator is null)
+        {
+            administrator = new ApplicationUser
+            {
+                UserName = administratorEmail,
+                Email = administratorEmail
+            };
+
+            var createResult = await userManager.CreateAsync(
+                administrator,
+                administratorPassword);
+
+            if (!createResult.Succeeded)
+                throw new InvalidOperationException(
+                    string.Join(", ", createResult.Errors.Select(error => error.Description)));
+        }
+
+        if (!await userManager.IsInRoleAsync(administrator, "Administrator"))
+        {
+            var roleResult = await userManager.AddToRoleAsync(
+                administrator,
+                "Administrator");
+
+            if (!roleResult.Succeeded)
+                throw new InvalidOperationException(
+                    string.Join(", ", roleResult.Errors.Select(error => error.Description)));
+        }
+    }
 }
 
 app.UseStaticFiles();
@@ -271,10 +308,240 @@ app.MapGet("/api/officer/reports", async Task<IResult> (
 {
     var reports = await db.Reports
         .Include(report => report.StatusHistory)
+        .Include(report => report.Department)
+        .Include(report => report.AssignedOfficer)
         .OrderByDescending(report => report.CreatedAtUtc)
         .ToListAsync();
 
-    return Results.Ok(reports);
+    return Results.Ok(reports.Select(report => new
+    {
+        report.Id,
+        report.Title,
+        report.Description,
+        report.Category,
+        report.AreaName,
+        report.Latitude,
+        report.Longitude,
+        report.PhotoPath,
+        report.Status,
+        report.CreatedAtUtc,
+        report.DepartmentId,
+        departmentName = report.Department?.Name,
+        report.AssignedOfficerId,
+        assignedOfficerEmail = report.AssignedOfficer?.Email,
+        report.Priority,
+        statusHistory = report.StatusHistory
+            .OrderBy(history => history.ChangedAtUtc)
+            .Select(history => new
+            {
+                history.Id,
+                history.ReportId,
+                history.PreviousStatus,
+                history.NewStatus,
+                history.Note,
+                history.ChangedAtUtc
+            })
+    }));
+})
+.RequireAuthorization(policy =>
+    policy.RequireRole("Officer", "Administrator"));
+
+app.MapGet("/api/admin/departments", async Task<IResult> (
+    AppDbContext db) =>
+{
+    var departments = await db.Departments
+        .OrderBy(department => department.Name)
+        .Select(department => new
+        {
+            department.Id,
+            department.Name,
+            department.Description,
+            department.IsActive
+        })
+        .ToListAsync();
+
+    return Results.Ok(departments);
+})
+.RequireAuthorization(policy => policy.RequireRole("Administrator"));
+
+app.MapPost("/api/admin/departments", async Task<IResult> (
+    CreateDepartmentRequest request,
+    AppDbContext db) =>
+{
+    var name = request.Name?.Trim();
+
+    if (string.IsNullOrWhiteSpace(name) || name.Length > 100)
+    {
+        return Results.BadRequest(new
+        {
+            message = "Department name is required and must be 100 characters or fewer."
+        });
+    }
+
+    if (request.Description?.Length > 500)
+    {
+        return Results.BadRequest(new
+        {
+            message = "Department description must be 500 characters or fewer."
+        });
+    }
+
+    var alreadyExists = await db.Departments
+        .AnyAsync(department => department.Name.ToLower() == name.ToLower());
+
+    if (alreadyExists)
+    {
+        return Results.Conflict(new
+        {
+            message = "A department with this name already exists."
+        });
+    }
+
+    var department = new Department
+    {
+        Name = name,
+        Description = string.IsNullOrWhiteSpace(request.Description)
+            ? null
+            : request.Description.Trim(),
+        IsActive = true
+    };
+
+    db.Departments.Add(department);
+    await db.SaveChangesAsync();
+
+    return Results.Created($"/api/admin/departments/{department.Id}", new
+    {
+        department.Id,
+        department.Name,
+        department.Description,
+        department.IsActive
+    });
+})
+.RequireAuthorization(policy => policy.RequireRole("Administrator"));
+
+app.MapGet("/api/officer/departments", async Task<IResult> (
+    AppDbContext db) =>
+{
+    var departments = await db.Departments
+        .Where(department => department.IsActive)
+        .OrderBy(department => department.Name)
+        .Select(department => new { department.Id, department.Name })
+        .ToListAsync();
+
+    return Results.Ok(departments);
+})
+.RequireAuthorization(policy =>
+    policy.RequireRole("Officer", "Administrator"));
+
+app.MapGet("/api/officer/officers", async Task<IResult> (
+    UserManager<ApplicationUser> userManager) =>
+{
+    var officers = await userManager.GetUsersInRoleAsync("Officer");
+
+    return Results.Ok(officers
+        .OrderBy(officer => officer.Email)
+        .Select(officer => new { officer.Id, officer.Email }));
+})
+.RequireAuthorization(policy =>
+    policy.RequireRole("Officer", "Administrator"));
+
+app.MapPatch("/api/reports/{id:int}/assignment", async Task<IResult> (
+    int id,
+    AssignReportRequest request,
+    AppDbContext db,
+    UserManager<ApplicationUser> userManager) =>
+{
+    var report = await db.Reports.FirstOrDefaultAsync(item => item.Id == id);
+
+    if (report is null)
+    {
+        return Results.NotFound();
+    }
+
+    var validPriorities = new[] { "Low", "Normal", "High" };
+    var priority = validPriorities.FirstOrDefault(value =>
+        value.Equals(request.Priority?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    if (priority is null)
+    {
+        return Results.BadRequest(new
+        {
+            message = "Priority must be Low, Normal, or High."
+        });
+    }
+
+    Department? department = null;
+    if (request.DepartmentId is int departmentId)
+    {
+        department = await db.Departments.FirstOrDefaultAsync(item =>
+            item.Id == departmentId && item.IsActive);
+
+        if (department is null)
+        {
+            return Results.BadRequest(new
+            {
+                message = "Select an active department."
+            });
+        }
+    }
+
+    ApplicationUser? assignedOfficer = null;
+    var assignedOfficerId = string.IsNullOrWhiteSpace(request.AssignedOfficerId)
+        ? null
+        : request.AssignedOfficerId.Trim();
+
+    if (assignedOfficerId is not null)
+    {
+        assignedOfficer = await userManager.FindByIdAsync(assignedOfficerId);
+
+        if (assignedOfficer is null ||
+            !await userManager.IsInRoleAsync(assignedOfficer, "Officer"))
+        {
+            return Results.BadRequest(new
+            {
+                message = "Select a valid officer account."
+            });
+        }
+    }
+
+    var changed = report.DepartmentId != department?.Id ||
+        report.AssignedOfficerId != assignedOfficer?.Id ||
+        report.Priority != priority;
+
+    if (changed)
+    {
+        report.DepartmentId = department?.Id;
+        report.AssignedOfficerId = assignedOfficer?.Id;
+        report.Priority = priority;
+
+        if (!string.IsNullOrWhiteSpace(report.CitizenId))
+        {
+            var assignmentMessage = department is null
+                ? "The team assignment on your report was updated."
+                : $"Your report was assigned to {department.Name}.";
+
+            db.CitizenNotifications.Add(new CitizenNotification
+            {
+                CitizenId = report.CitizenId,
+                ReportId = report.Id,
+                Message = $"{assignmentMessage} Priority: {priority}.",
+                CreatedAtUtc = DateTime.UtcNow,
+                IsRead = false
+            });
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    return Results.Ok(new
+    {
+        report.Id,
+        report.DepartmentId,
+        departmentName = department?.Name,
+        report.AssignedOfficerId,
+        assignedOfficerEmail = assignedOfficer?.Email,
+        report.Priority
+    });
 })
 .RequireAuthorization(policy =>
     policy.RequireRole("Officer", "Administrator"));

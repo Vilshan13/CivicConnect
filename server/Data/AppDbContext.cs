@@ -10,6 +10,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<ReportStatusHistory> ReportStatusHistories { get; set; } = null!;
 
+    public DbSet<Department> Departments { get; set; } = null!;
     public DbSet<Report> Reports { get; set; } = null!;
 
     public AppDbContext(DbContextOptions<AppDbContext> options)
@@ -32,5 +33,25 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
             .WithMany()
             .HasForeignKey(notification => notification.ReportId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        builder.Entity<Report>()
+            .HasOne(report => report.Department)
+            .WithMany(department => department.Reports)
+            .HasForeignKey(report => report.DepartmentId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        builder.Entity<Report>()
+            .HasOne(report => report.AssignedOfficer)
+            .WithMany()
+            .HasForeignKey(report => report.AssignedOfficerId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        builder.Entity<Report>()
+            .Property(report => report.Priority)
+            .HasDefaultValue("Normal");
+
+        builder.Entity<Department>()
+            .HasIndex(department => department.Name)
+            .IsUnique();
     }
 }

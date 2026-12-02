@@ -10,8 +10,21 @@ public class Report
     public int Id { get; set; }
     public string? CitizenId { get; set; }
 
-[JsonIgnore]
-public ApplicationUser? Citizen { get; set; }
+    public int? DepartmentId { get; set; }
+    public string? AssignedOfficerId { get; set; }
+
+    [Required]
+    [MaxLength(20)]
+    public string Priority { get; set; } = "Normal";
+
+    [JsonIgnore]
+    public Department? Department { get; set; }
+
+    [JsonIgnore]
+    public ApplicationUser? AssignedOfficer { get; set; }
+
+    [JsonIgnore]
+    public ApplicationUser? Citizen { get; set; }
 
     [Required]
     [MaxLength(120)]

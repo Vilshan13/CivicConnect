@@ -346,6 +346,18 @@ textarea { resize: vertical; min-height: 104px; line-height: 1.55; }
 .officer-report-card { padding: 18px; }
 .officer-update { display: grid; gap: 12px; margin-top: 16px; padding-top: 15px; border-top: 1px solid #eef2ee; }
 .officer-update .submit-button { margin-top: 0; }
+.department-admin-panel { margin: 0 0 22px; padding: 24px; }
+.department-form { grid-template-columns: 1fr 1.3fr auto; align-items: end; gap: 12px; }
+.department-form .submit-button { min-width: 150px; margin: 0; min-height: 42px; }
+.department-list { display: grid; gap: 8px; margin: 18px 0 0; padding: 0; list-style: none; }
+.department-list li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid #e8eee9; border-radius: 8px; color: #647771; font-size: 12px; }
+.department-list strong { color: #38534b; }
+.assignment-controls h3 { margin: 0; color: #38534b; font-size: 13px; }
+.assignment-grid { display: grid; grid-template-columns: 1fr 1fr 0.7fr; gap: 10px; }
+.assignment-summary { margin: -3px 0 0; color: #82928b; font-size: 11px; }
+.secondary-action { justify-self: start; padding: 9px 12px; border: 1px solid #dfe7e1; border-radius: 8px; color: #28664f; background: #f7faf7; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+.secondary-action:hover:not(:disabled) { background: #eef6f0; }
+.secondary-action:disabled { opacity: 0.65; cursor: wait; }
 .status-history { margin-top: 13px; color: #647771; font-size: 11px; }
 .status-history summary { cursor: pointer; font-weight: 650; }
 .status-history ul { display: grid; gap: 8px; margin: 10px 0 0; padding-left: 18px; }
@@ -382,6 +394,9 @@ textarea { resize: vertical; min-height: 104px; line-height: 1.55; }
 @media (max-width: 800px) {
   .workspace-grid { grid-template-columns: 1fr; }
   .intro { padding-top: 42px; }
+  .assignment-grid { grid-template-columns: 1fr 1fr; }
+  .department-form { grid-template-columns: 1fr 1fr; }
+  .department-form .submit-button { grid-column: 1 / -1; }
 }
 
 @media (max-width: 520px) {
@@ -394,6 +409,9 @@ textarea { resize: vertical; min-height: 104px; line-height: 1.55; }
   .intro-copy { font-size: 13px; }
   .workspace-grid { gap: 14px; padding-bottom: 42px; }
   .form-panel, .reports-panel { padding: 18px; border-radius: 13px; }
+  .department-admin-panel { padding: 18px; }
+  .department-form, .assignment-grid { grid-template-columns: 1fr; }
+  .department-list li { flex-direction: column; gap: 4px; }
   .panel-heading h2 { font-size: 18px; }
   .field-row { gap: 9px; }
   .notification-item { flex-direction: column; }

@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261202042530_AddCitizenNotifications";
+    public override string LastMigrationId => "20261202052439_SetNormalPriorityDefault";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -126,6 +126,34 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("CitizenNotifications");
             });
 
+        modelBuilder.Entity("CivicConnect.Api.Models.Department", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("Description")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<bool>("IsActive")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Name")
+                    .IsUnique();
+
+                b.ToTable("Departments");
+            });
+
         modelBuilder.Entity("CivicConnect.Api.Models.Report", b =>
             {
                 var id = b.Property<int>("Id")
@@ -139,6 +167,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(100)
                     .HasColumnType("character varying(100)");
 
+                b.Property<string>("AssignedOfficerId")
+                    .HasColumnType("text");
+
                 b.Property<string>("Category")
                     .IsRequired()
                     .HasMaxLength(80)
@@ -149,6 +180,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime>("CreatedAtUtc")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<int?>("DepartmentId")
+                    .HasColumnType("integer");
 
                 b.Property<string>("Description")
                     .IsRequired()
@@ -165,6 +199,13 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(500)
                     .HasColumnType("character varying(500)");
 
+                b.Property<string>("Priority")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasDefaultValue("Normal");
+
                 b.Property<string>("Status")
                     .IsRequired()
                     .HasMaxLength(30)
@@ -177,7 +218,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("AssignedOfficerId");
+
                 b.HasIndex("CitizenId");
+
+                b.HasIndex("DepartmentId");
 
                 b.ToTable("Reports");
             });
@@ -369,11 +414,25 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("CivicConnect.Api.Models.Report", b =>
             {
+                b.HasOne("CivicConnect.Api.Models.ApplicationUser", "AssignedOfficer")
+                    .WithMany()
+                    .HasForeignKey("AssignedOfficerId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
                 b.HasOne("CivicConnect.Api.Models.ApplicationUser", "Citizen")
                     .WithMany()
                     .HasForeignKey("CitizenId");
 
+                b.HasOne("CivicConnect.Api.Models.Department", "Department")
+                    .WithMany("Reports")
+                    .HasForeignKey("DepartmentId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.Navigation("AssignedOfficer");
+
                 b.Navigation("Citizen");
+
+                b.Navigation("Department");
             });
 
         modelBuilder.Entity("CivicConnect.Api.Models.ReportStatusHistory", b =>
@@ -436,6 +495,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("CivicConnect.Api.Models.Department", b =>
+            {
+                b.Navigation("Reports");
             });
 
         modelBuilder.Entity("CivicConnect.Api.Models.Report", b =>
