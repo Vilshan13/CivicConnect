@@ -46,6 +46,12 @@ export default function OfficerDashboard({
   const [togglingIssueCategoryId, setTogglingIssueCategoryId] = useState(null)
   const [issueCategoryNotice, setIssueCategoryNotice] = useState('')
   const [issueCategoryError, setIssueCategoryError] = useState('')
+  const [pilotAreas, setPilotAreas] = useState([])
+  const [pilotAreaName, setPilotAreaName] = useState('')
+  const [savingPilotArea, setSavingPilotArea] = useState(false)
+  const [togglingPilotAreaId, setTogglingPilotAreaId] = useState(null)
+  const [pilotAreaNotice, setPilotAreaNotice] = useState('')
+  const [pilotAreaError, setPilotAreaError] = useState('')
   const isAdministrator = session.roles?.includes('Administrator') ?? false
 
   async function loadAssignmentOptions() {
@@ -92,6 +98,23 @@ export default function OfficerDashboard({
 
   useEffect(() => {
     if (isAdministrator) loadIssueCategories()
+  }, [session.accessToken, isAdministrator])
+
+  async function loadPilotAreas() {
+    try {
+      const response = await fetch('/api/admin/areas', {
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+      })
+      const data = await readResponse(response, 'Could not load pilot areas.')
+      setPilotAreas(data)
+      setPilotAreaError('')
+    } catch (loadError) {
+      setPilotAreaError(loadError.message || 'Could not load pilot areas.')
+    }
+  }
+
+  useEffect(() => {
+    if (isAdministrator) loadPilotAreas()
   }, [session.accessToken, isAdministrator])
 
   function updateDraft(report, field, value) {
@@ -264,6 +287,56 @@ export default function OfficerDashboard({
     }
   }
 
+  async function createPilotArea(event) {
+    event.preventDefault()
+    setSavingPilotArea(true)
+    setPilotAreaNotice('')
+    setPilotAreaError('')
+
+    try {
+      const response = await fetch('/api/admin/areas', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.accessToken}`,
+        },
+        body: JSON.stringify({ name: pilotAreaName.trim() }),
+      })
+      const createdArea = await readResponse(response, 'Could not create this pilot area.')
+      setPilotAreaName('')
+      setPilotAreaNotice(`${createdArea.name} added to pilot areas.`)
+      await loadPilotAreas()
+    } catch (createError) {
+      setPilotAreaError(createError.message || 'Could not create this pilot area.')
+    } finally {
+      setSavingPilotArea(false)
+    }
+  }
+
+  async function togglePilotArea(area) {
+    setTogglingPilotAreaId(area.id)
+    setPilotAreaNotice('')
+    setPilotAreaError('')
+
+    try {
+      const response = await fetch(`/api/admin/areas/${area.id}/active`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.accessToken}`,
+        },
+        body: JSON.stringify({ isActive: !area.isActive }),
+      })
+      const updatedArea = await readResponse(response, 'Could not update this pilot area.')
+      setPilotAreaNotice(`${updatedArea.name} ${updatedArea.isActive ? 'activated' : 'deactivated'}.`)
+      await loadPilotAreas()
+    } catch (updateError) {
+      setPilotAreaError(updateError.message || 'Could not update this pilot area.')
+    } finally {
+      setTogglingPilotAreaId(null)
+    }
+  }
+
   return (
     <div className="app-shell">
       <header className="site-header">
@@ -383,6 +456,62 @@ export default function OfficerDashboard({
                       {togglingIssueCategoryId === category.id
                         ? 'Saving…'
                         : category.isActive ? 'Deactivate' : 'Activate'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+        {isAdministrator && (
+          <section className="panel department-admin-panel category-admin-panel" aria-labelledby="pilot-area-admin-title">
+            <div className="panel-heading">
+              <div>
+                <p className="eyebrow">Administrator tools</p>
+                <h2 id="pilot-area-admin-title">Manage pilot areas</h2>
+              </div>
+              <span className="report-count">{pilotAreas.filter((area) => area.isActive).length} active</span>
+            </div>
+
+            {pilotAreaNotice && <div className="notice success" role="status">{pilotAreaNotice}</div>}
+            {pilotAreaError && <div className="notice error" role="alert">{pilotAreaError}</div>}
+
+            <form className="category-form" onSubmit={createPilotArea}>
+              <label>
+                Pilot area name
+                <input
+                  value={pilotAreaName}
+                  onChange={(event) => setPilotAreaName(event.target.value)}
+                  maxLength="100"
+                  placeholder="e.g. Colombo 16"
+                  required
+                />
+              </label>
+              <button className="submit-button" type="submit" disabled={savingPilotArea}>
+                {savingPilotArea ? 'Adding…' : 'Add pilot area'}
+              </button>
+            </form>
+
+            {pilotAreas.length > 0 && (
+              <ul className="department-list category-list">
+                {pilotAreas.map((area) => (
+                  <li key={area.id}>
+                    <div className="category-admin-name">
+                      <strong>{area.name}</strong>
+                      <span className={area.isActive ? 'category-state active' : 'category-state'}>
+                        {area.isActive ? 'Active' : 'Inactive'}
+                      </span>
+                    </div>
+                    <button
+                      className="secondary-action"
+                      type="button"
+                      disabled={togglingPilotAreaId === area.id}
+                      onClick={() => togglePilotArea(area)}
+                    >
+                      {togglingPilotAreaId === area.id
+                        ? 'Saving…'
+                        : area.isActive ? 'Deactivate' : 'Activate'}
                     </button>
                   </li>
                 ))}

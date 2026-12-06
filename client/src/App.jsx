@@ -28,6 +28,9 @@ function App() {
   const [categories, setCategories] = useState([])
   const [categoriesLoading, setCategoriesLoading] = useState(false)
   const [categoriesError, setCategoriesError] = useState('')
+  const [pilotAreas, setPilotAreas] = useState([])
+  const [pilotAreasLoading, setPilotAreasLoading] = useState(false)
+  const [pilotAreasError, setPilotAreasError] = useState('')
   const [notificationsLoading, setNotificationsLoading] = useState(false)
   const [notificationsError, setNotificationsError] = useState('')
   const [markingNotificationId, setMarkingNotificationId] = useState(null)
@@ -118,6 +121,38 @@ function App() {
     }
   }, [session?.accessToken, isOfficer])
 
+  const loadPilotAreas = useCallback(async () => {
+    if (!session?.accessToken || isOfficer) return
+
+    setPilotAreasLoading(true)
+    setPilotAreasError('')
+
+    try {
+      const response = await fetch('/api/areas', {
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+      })
+
+      if (!response.ok) {
+        if (response.status === 401) throw new Error('Your sign-in expired. Please sign in again.')
+        throw new Error('Could not load pilot areas.')
+      }
+
+      const activeAreas = await response.json()
+      setPilotAreas(activeAreas)
+      setForm((current) => ({
+        ...current,
+        areaName: activeAreas.some((area) => area.name === current.areaName)
+          ? current.areaName
+          : activeAreas[0]?.name || '',
+      }))
+    } catch (loadError) {
+      setPilotAreas([])
+      setPilotAreasError(loadError.message || 'Could not load pilot areas.')
+    } finally {
+      setPilotAreasLoading(false)
+    }
+  }, [session?.accessToken, isOfficer])
+
  useEffect(() => {
   if (!session?.accessToken) return
 
@@ -144,6 +179,15 @@ function App() {
 
     loadCategories()
   }, [loadCategories, session?.accessToken, isOfficer])
+
+  useEffect(() => {
+    if (!session?.accessToken || isOfficer) {
+      setPilotAreas([])
+      return
+    }
+
+    loadPilotAreas()
+  }, [loadPilotAreas, session?.accessToken, isOfficer])
 
   useEffect(() => {
     if (!photoFile) {
@@ -231,7 +275,11 @@ function App() {
       }
 
       const createdReport = await response.json()
-      setForm({ ...emptyForm, category: categories[0]?.name || '' })
+      setForm({
+        ...emptyForm,
+        category: categories[0]?.name || '',
+        areaName: pilotAreas[0]?.name || '',
+      })
       setPhotoFile(null)
       if (photoInputRef.current) photoInputRef.current.value = ''
       setMessage(`Report #${createdReport.id} submitted successfully.`)
@@ -345,6 +393,7 @@ function App() {
             {message && <div className="notice success" role="status">{message}</div>}
             {error && <div className="notice error" role="alert">{error}</div>}
             {categoriesError && <div className="notice error" role="alert">{categoriesError}</div>}
+            {pilotAreasError && <div className="notice error" role="alert">{pilotAreasError}</div>}
 
             <form onSubmit={submitReport}>
               <label>
@@ -372,8 +421,22 @@ function App() {
                   )}
                 </label>
                 <label>
-                  Area
-                  <input name="areaName" value={form.areaName} onChange={updateField} placeholder="e.g. Colombo 05" maxLength="100" required />
+                  Pilot area
+                  <select
+                    name="areaName"
+                    value={form.areaName}
+                    onChange={updateField}
+                    disabled={pilotAreasLoading || pilotAreas.length === 0}
+                    required
+                  >
+                    <option value="">{pilotAreasLoading ? 'Loading areas…' : 'Choose a pilot area'}</option>
+                    {pilotAreas.map((area) => (
+                      <option key={area.id} value={area.name}>{area.name}</option>
+                    ))}
+                  </select>
+                  {!pilotAreasLoading && !pilotAreasError && pilotAreas.length === 0 && (
+                    <span className="field-hint">No active pilot areas are available. Contact an administrator.</span>
+                  )}
                 </label>
               </div>
 
@@ -428,7 +491,7 @@ function App() {
                 </label>
               </div>
 
-              <button className="submit-button" type="submit" disabled={saving || categoriesLoading || categories.length === 0 || Boolean(categoriesError)}>
+              <button className="submit-button" type="submit" disabled={saving || categoriesLoading || categories.length === 0 || Boolean(categoriesError) || pilotAreasLoading || pilotAreas.length === 0 || Boolean(pilotAreasError)}>
                 {saving ? 'Submitting…' : 'Submit report'}
                 <span aria-hidden="true">↗</span>
               </button>

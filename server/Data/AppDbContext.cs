@@ -12,6 +12,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<Department> Departments { get; set; } = null!;
     public DbSet<IssueCategory> IssueCategories { get; set; } = null!;
+    public DbSet<PilotArea> PilotAreas { get; set; } = null!;
     public DbSet<Report> Reports { get; set; } = null!;
 
     public AppDbContext(DbContextOptions<AppDbContext> options)
@@ -57,6 +58,10 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
 
         builder.Entity<IssueCategory>()
             .HasIndex(category => category.Name)
+            .IsUnique();
+
+        builder.Entity<PilotArea>()
+            .HasIndex(area => area.Name)
             .IsUnique();
     }
 }

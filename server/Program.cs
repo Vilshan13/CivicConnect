@@ -48,6 +48,13 @@ using (var scope = app.Services.CreateScope())
         await db.SaveChangesAsync();
     }
 
+    if (!await db.PilotAreas.AnyAsync())
+    {
+        db.PilotAreas.AddRange(Enumerable.Range(1, 15)
+            .Select(number => new PilotArea { Name = $"Colombo {number:00}" }));
+        await db.SaveChangesAsync();
+    }
+
     foreach (var roleName in new[] { "Citizen", "Officer", "Administrator" })
     {
         if (!await roleManager.RoleExistsAsync(roleName))
@@ -468,6 +475,86 @@ app.MapPatch("/api/admin/categories/{id:int}/active", async Task<IResult> (
 })
 .RequireAuthorization(policy => policy.RequireRole("Administrator"));
 
+app.MapGet("/api/areas", async Task<IResult> (AppDbContext db) =>
+{
+    var areas = await db.PilotAreas
+        .Where(area => area.IsActive)
+        .OrderBy(area => area.Name)
+        .Select(area => new { area.Id, area.Name })
+        .ToListAsync();
+
+    return Results.Ok(areas);
+})
+.RequireAuthorization(policy => policy.RequireRole("Citizen"));
+
+app.MapGet("/api/admin/areas", async Task<IResult> (AppDbContext db) =>
+{
+    var areas = await db.PilotAreas
+        .OrderBy(area => area.Name)
+        .Select(area => new { area.Id, area.Name, area.IsActive })
+        .ToListAsync();
+
+    return Results.Ok(areas);
+})
+.RequireAuthorization(policy => policy.RequireRole("Administrator"));
+
+app.MapPost("/api/admin/areas", async Task<IResult> (
+    CreatePilotAreaRequest request,
+    AppDbContext db) =>
+{
+    var name = request.Name?.Trim();
+
+    if (string.IsNullOrWhiteSpace(name) || name.Length > 100)
+    {
+        return Results.BadRequest(new
+        {
+            message = "Pilot area name is required and must be 100 characters or fewer."
+        });
+    }
+
+    var alreadyExists = await db.PilotAreas
+        .AnyAsync(area => area.Name.ToLower() == name.ToLower());
+
+    if (alreadyExists)
+    {
+        return Results.Conflict(new
+        {
+            message = "A pilot area with this name already exists."
+        });
+    }
+
+    var area = new PilotArea { Name = name, IsActive = true };
+    db.PilotAreas.Add(area);
+    await db.SaveChangesAsync();
+
+    return Results.Created($"/api/admin/areas/{area.Id}", new
+    {
+        area.Id,
+        area.Name,
+        area.IsActive
+    });
+})
+.RequireAuthorization(policy => policy.RequireRole("Administrator"));
+
+app.MapPatch("/api/admin/areas/{id:int}/active", async Task<IResult> (
+    int id,
+    UpdatePilotAreaStatusRequest request,
+    AppDbContext db) =>
+{
+    var area = await db.PilotAreas.FindAsync(id);
+
+    if (area is null)
+    {
+        return Results.NotFound();
+    }
+
+    area.IsActive = request.IsActive;
+    await db.SaveChangesAsync();
+
+    return Results.Ok(new { area.Id, area.Name, area.IsActive });
+})
+.RequireAuthorization(policy => policy.RequireRole("Administrator"));
+
 app.MapPost("/api/admin/departments", async Task<IResult> (
     CreateDepartmentRequest request,
     AppDbContext db) =>
@@ -766,9 +853,24 @@ app.MapPost("/api/reports", async Task<IResult> (
         });
     }
 
+    var requestedArea = report.AreaName?.Trim();
+    if (string.IsNullOrWhiteSpace(requestedArea))
+    {
+        return Results.BadRequest(new { message = "Choose an active pilot area." });
+    }
+
+    var activeArea = await db.PilotAreas.FirstOrDefaultAsync(area =>
+        area.IsActive && area.Name.ToLower() == requestedArea.ToLower());
+
+    if (activeArea is null)
+    {
+        return Results.BadRequest(new { message = "Choose an active pilot area." });
+    }
+
     report.Id = 0;
     report.CitizenId = citizenId;
     report.Category = activeCategory.Name;
+    report.AreaName = activeArea.Name;
     report.CreatedAtUtc = DateTime.UtcNow;
     report.Status = "Submitted";
     report.PhotoPath = null;
@@ -818,6 +920,15 @@ app.MapPost("/api/reports/with-photo", async Task<IResult> (
     if (activeCategory is null)
     {
         return Results.BadRequest(new { message = "Choose an active issue category." });
+    }
+
+    var requestedArea = request.AreaName.Trim();
+    var activeArea = await db.PilotAreas.FirstOrDefaultAsync(area =>
+        area.IsActive && area.Name.ToLower() == requestedArea.ToLower());
+
+    if (activeArea is null)
+    {
+        return Results.BadRequest(new { message = "Choose an active pilot area." });
     }
 
     var photo = request.Photo;
@@ -890,7 +1001,7 @@ app.MapPost("/api/reports/with-photo", async Task<IResult> (
         Title = request.Title.Trim(),
         Description = request.Description.Trim(),
         Category = activeCategory.Name,
-        AreaName = request.AreaName.Trim(),
+        AreaName = activeArea.Name,
         Latitude = request.Latitude,
         Longitude = request.Longitude,
         PhotoPath = $"/uploads/{fileName}",
