@@ -8,7 +8,7 @@ import OfficerDashboard from './OfficerDashboard'
 const emptyForm = {
   title: '',
   description: '',
-  category: 'Road damage',
+  category: '',
   areaName: '',
   latitude: '',
   longitude: '',
@@ -25,6 +25,9 @@ function App() {
   const [photoFile, setPhotoFile] = useState(null)
   const [photoPreview, setPhotoPreview] = useState('')
   const [notifications, setNotifications] = useState([])
+  const [categories, setCategories] = useState([])
+  const [categoriesLoading, setCategoriesLoading] = useState(false)
+  const [categoriesError, setCategoriesError] = useState('')
   const [notificationsLoading, setNotificationsLoading] = useState(false)
   const [notificationsError, setNotificationsError] = useState('')
   const [markingNotificationId, setMarkingNotificationId] = useState(null)
@@ -83,6 +86,38 @@ function App() {
     }
   }, [session?.accessToken, isOfficer])
 
+  const loadCategories = useCallback(async () => {
+    if (!session?.accessToken || isOfficer) return
+
+    setCategoriesLoading(true)
+    setCategoriesError('')
+
+    try {
+      const response = await fetch('/api/categories', {
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+      })
+
+      if (!response.ok) {
+        if (response.status === 401) throw new Error('Your sign-in expired. Please sign in again.')
+        throw new Error('Could not load issue categories.')
+      }
+
+      const activeCategories = await response.json()
+      setCategories(activeCategories)
+      setForm((current) => ({
+        ...current,
+        category: activeCategories.some((category) => category.name === current.category)
+          ? current.category
+          : activeCategories[0]?.name || '',
+      }))
+    } catch (loadError) {
+      setCategories([])
+      setCategoriesError(loadError.message || 'Could not load issue categories.')
+    } finally {
+      setCategoriesLoading(false)
+    }
+  }, [session?.accessToken, isOfficer])
+
  useEffect(() => {
   if (!session?.accessToken) return
 
@@ -100,6 +135,15 @@ function App() {
 
     loadNotifications()
   }, [loadNotifications, session?.accessToken, isOfficer])
+
+  useEffect(() => {
+    if (!session?.accessToken || isOfficer) {
+      setCategories([])
+      return
+    }
+
+    loadCategories()
+  }, [loadCategories, session?.accessToken, isOfficer])
 
   useEffect(() => {
     if (!photoFile) {
@@ -187,7 +231,7 @@ function App() {
       }
 
       const createdReport = await response.json()
-      setForm(emptyForm)
+      setForm({ ...emptyForm, category: categories[0]?.name || '' })
       setPhotoFile(null)
       if (photoInputRef.current) photoInputRef.current.value = ''
       setMessage(`Report #${createdReport.id} submitted successfully.`)
@@ -300,6 +344,7 @@ function App() {
 
             {message && <div className="notice success" role="status">{message}</div>}
             {error && <div className="notice error" role="alert">{error}</div>}
+            {categoriesError && <div className="notice error" role="alert">{categoriesError}</div>}
 
             <form onSubmit={submitReport}>
               <label>
@@ -310,13 +355,21 @@ function App() {
               <div className="field-row">
                 <label>
                   Category
-                  <select name="category" value={form.category} onChange={updateField}>
-                    <option>Road damage</option>
-                    <option>Waste</option>
-                    <option>Blocked drain</option>
-                    <option>Streetlight</option>
-                    <option>Other</option>
+                  <select
+                    name="category"
+                    value={form.category}
+                    onChange={updateField}
+                    disabled={categoriesLoading || categories.length === 0}
+                    required
+                  >
+                    <option value="">{categoriesLoading ? 'Loading categories…' : 'Choose a category'}</option>
+                    {categories.map((category) => (
+                      <option key={category.id} value={category.name}>{category.name}</option>
+                    ))}
                   </select>
+                  {!categoriesLoading && !categoriesError && categories.length === 0 && (
+                    <span className="field-hint">No issue categories are available. Contact an administrator.</span>
+                  )}
                 </label>
                 <label>
                   Area
@@ -375,7 +428,7 @@ function App() {
                 </label>
               </div>
 
-              <button className="submit-button" type="submit" disabled={saving}>
+              <button className="submit-button" type="submit" disabled={saving || categoriesLoading || categories.length === 0 || Boolean(categoriesError)}>
                 {saving ? 'Submitting…' : 'Submit report'}
                 <span aria-hidden="true">↗</span>
               </button>

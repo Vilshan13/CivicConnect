@@ -11,6 +11,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<ReportStatusHistory> ReportStatusHistories { get; set; } = null!;
 
     public DbSet<Department> Departments { get; set; } = null!;
+    public DbSet<IssueCategory> IssueCategories { get; set; } = null!;
     public DbSet<Report> Reports { get; set; } = null!;
 
     public AppDbContext(DbContextOptions<AppDbContext> options)
@@ -52,6 +53,10 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
 
         builder.Entity<Department>()
             .HasIndex(department => department.Name)
+            .IsUnique();
+
+        builder.Entity<IssueCategory>()
+            .HasIndex(category => category.Name)
             .IsUnique();
     }
 }

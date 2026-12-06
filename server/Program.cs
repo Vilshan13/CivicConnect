@@ -33,6 +33,20 @@ using (var scope = app.Services.CreateScope())
     var services = scope.ServiceProvider;
     var roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
     var userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
+    var db = services.GetRequiredService<AppDbContext>();
+
+    if (!await db.IssueCategories.AnyAsync())
+    {
+        db.IssueCategories.AddRange(new[]
+        {
+            new IssueCategory { Name = "Road damage" },
+            new IssueCategory { Name = "Waste" },
+            new IssueCategory { Name = "Blocked drain" },
+            new IssueCategory { Name = "Streetlight" },
+            new IssueCategory { Name = "Other" }
+        });
+        await db.SaveChangesAsync();
+    }
 
     foreach (var roleName in new[] { "Citizen", "Officer", "Administrator" })
     {
@@ -364,6 +378,96 @@ app.MapGet("/api/admin/departments", async Task<IResult> (
 })
 .RequireAuthorization(policy => policy.RequireRole("Administrator"));
 
+app.MapGet("/api/categories", async Task<IResult> (AppDbContext db) =>
+{
+    var categories = await db.IssueCategories
+        .Where(category => category.IsActive)
+        .OrderBy(category => category.Name)
+        .Select(category => new { category.Id, category.Name })
+        .ToListAsync();
+
+    return Results.Ok(categories);
+})
+.RequireAuthorization(policy => policy.RequireRole("Citizen"));
+
+app.MapGet("/api/admin/categories", async Task<IResult> (AppDbContext db) =>
+{
+    var categories = await db.IssueCategories
+        .OrderBy(category => category.Name)
+        .Select(category => new
+        {
+            category.Id,
+            category.Name,
+            category.IsActive
+        })
+        .ToListAsync();
+
+    return Results.Ok(categories);
+})
+.RequireAuthorization(policy => policy.RequireRole("Administrator"));
+
+app.MapPost("/api/admin/categories", async Task<IResult> (
+    CreateIssueCategoryRequest request,
+    AppDbContext db) =>
+{
+    var name = request.Name?.Trim();
+
+    if (string.IsNullOrWhiteSpace(name) || name.Length > 80)
+    {
+        return Results.BadRequest(new
+        {
+            message = "Category name is required and must be 80 characters or fewer."
+        });
+    }
+
+    var alreadyExists = await db.IssueCategories
+        .AnyAsync(category => category.Name.ToLower() == name.ToLower());
+
+    if (alreadyExists)
+    {
+        return Results.Conflict(new
+        {
+            message = "A category with this name already exists."
+        });
+    }
+
+    var category = new IssueCategory { Name = name, IsActive = true };
+    db.IssueCategories.Add(category);
+    await db.SaveChangesAsync();
+
+    return Results.Created($"/api/admin/categories/{category.Id}", new
+    {
+        category.Id,
+        category.Name,
+        category.IsActive
+    });
+})
+.RequireAuthorization(policy => policy.RequireRole("Administrator"));
+
+app.MapPatch("/api/admin/categories/{id:int}/active", async Task<IResult> (
+    int id,
+    UpdateIssueCategoryStatusRequest request,
+    AppDbContext db) =>
+{
+    var category = await db.IssueCategories.FindAsync(id);
+
+    if (category is null)
+    {
+        return Results.NotFound();
+    }
+
+    category.IsActive = request.IsActive;
+    await db.SaveChangesAsync();
+
+    return Results.Ok(new
+    {
+        category.Id,
+        category.Name,
+        category.IsActive
+    });
+})
+.RequireAuthorization(policy => policy.RequireRole("Administrator"));
+
 app.MapPost("/api/admin/departments", async Task<IResult> (
     CreateDepartmentRequest request,
     AppDbContext db) =>
@@ -642,8 +746,29 @@ app.MapPost("/api/reports", async Task<IResult> (
         return Results.Unauthorized();
     }
 
+    var requestedCategory = report.Category?.Trim();
+    if (string.IsNullOrWhiteSpace(requestedCategory))
+    {
+        return Results.BadRequest(new
+        {
+            message = "Choose an active issue category."
+        });
+    }
+
+    var activeCategory = await db.IssueCategories.FirstOrDefaultAsync(category =>
+        category.IsActive && category.Name.ToLower() == requestedCategory.ToLower());
+
+    if (activeCategory is null)
+    {
+        return Results.BadRequest(new
+        {
+            message = "Choose an active issue category."
+        });
+    }
+
     report.Id = 0;
     report.CitizenId = citizenId;
+    report.Category = activeCategory.Name;
     report.CreatedAtUtc = DateTime.UtcNow;
     report.Status = "Submitted";
     report.PhotoPath = null;
@@ -684,6 +809,15 @@ app.MapPost("/api/reports/with-photo", async Task<IResult> (
         !double.IsFinite(request.Longitude) || request.Longitude is < -180 or > 180)
     {
         return Results.BadRequest(new { message = "Check the report details and location." });
+    }
+
+    var requestedCategory = request.Category.Trim();
+    var activeCategory = await db.IssueCategories.FirstOrDefaultAsync(category =>
+        category.IsActive && category.Name.ToLower() == requestedCategory.ToLower());
+
+    if (activeCategory is null)
+    {
+        return Results.BadRequest(new { message = "Choose an active issue category." });
     }
 
     var photo = request.Photo;
@@ -755,7 +889,7 @@ app.MapPost("/api/reports/with-photo", async Task<IResult> (
         CitizenId = citizenId,
         Title = request.Title.Trim(),
         Description = request.Description.Trim(),
-        Category = request.Category.Trim(),
+        Category = activeCategory.Name,
         AreaName = request.AreaName.Trim(),
         Latitude = request.Latitude,
         Longitude = request.Longitude,

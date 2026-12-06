@@ -40,6 +40,12 @@ export default function OfficerDashboard({
   const [savingDepartment, setSavingDepartment] = useState(false)
   const [departmentNotice, setDepartmentNotice] = useState('')
   const [departmentError, setDepartmentError] = useState('')
+  const [issueCategories, setIssueCategories] = useState([])
+  const [issueCategoryName, setIssueCategoryName] = useState('')
+  const [savingIssueCategory, setSavingIssueCategory] = useState(false)
+  const [togglingIssueCategoryId, setTogglingIssueCategoryId] = useState(null)
+  const [issueCategoryNotice, setIssueCategoryNotice] = useState('')
+  const [issueCategoryError, setIssueCategoryError] = useState('')
   const isAdministrator = session.roles?.includes('Administrator') ?? false
 
   async function loadAssignmentOptions() {
@@ -69,6 +75,23 @@ export default function OfficerDashboard({
 
   useEffect(() => {
     loadAssignmentOptions()
+  }, [session.accessToken, isAdministrator])
+
+  async function loadIssueCategories() {
+    try {
+      const response = await fetch('/api/admin/categories', {
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+      })
+      const data = await readResponse(response, 'Could not load issue categories.')
+      setIssueCategories(data)
+      setIssueCategoryError('')
+    } catch (loadError) {
+      setIssueCategoryError(loadError.message || 'Could not load issue categories.')
+    }
+  }
+
+  useEffect(() => {
+    if (isAdministrator) loadIssueCategories()
   }, [session.accessToken, isAdministrator])
 
   function updateDraft(report, field, value) {
@@ -191,6 +214,56 @@ export default function OfficerDashboard({
     }
   }
 
+  async function createIssueCategory(event) {
+    event.preventDefault()
+    setSavingIssueCategory(true)
+    setIssueCategoryNotice('')
+    setIssueCategoryError('')
+
+    try {
+      const response = await fetch('/api/admin/categories', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.accessToken}`,
+        },
+        body: JSON.stringify({ name: issueCategoryName.trim() }),
+      })
+      const createdCategory = await readResponse(response, 'Could not create this category.')
+      setIssueCategoryName('')
+      setIssueCategoryNotice(`${createdCategory.name} category added.`)
+      await loadIssueCategories()
+    } catch (createError) {
+      setIssueCategoryError(createError.message || 'Could not create this category.')
+    } finally {
+      setSavingIssueCategory(false)
+    }
+  }
+
+  async function toggleIssueCategory(category) {
+    setTogglingIssueCategoryId(category.id)
+    setIssueCategoryNotice('')
+    setIssueCategoryError('')
+
+    try {
+      const response = await fetch(`/api/admin/categories/${category.id}/active`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.accessToken}`,
+        },
+        body: JSON.stringify({ isActive: !category.isActive }),
+      })
+      const updatedCategory = await readResponse(response, 'Could not update this category.')
+      setIssueCategoryNotice(`${updatedCategory.name} ${updatedCategory.isActive ? 'activated' : 'deactivated'}.`)
+      await loadIssueCategories()
+    } catch (updateError) {
+      setIssueCategoryError(updateError.message || 'Could not update this category.')
+    } finally {
+      setTogglingIssueCategoryId(null)
+    }
+  }
+
   return (
     <div className="app-shell">
       <header className="site-header">
@@ -255,6 +328,62 @@ export default function OfficerDashboard({
                   <li key={department.id}>
                     <strong>{department.name}</strong>
                     {department.description && <span>{department.description}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+        {isAdministrator && (
+          <section className="panel department-admin-panel category-admin-panel" aria-labelledby="category-admin-title">
+            <div className="panel-heading">
+              <div>
+                <p className="eyebrow">Administrator tools</p>
+                <h2 id="category-admin-title">Manage issue categories</h2>
+              </div>
+              <span className="report-count">{issueCategories.filter((category) => category.isActive).length} active</span>
+            </div>
+
+            {issueCategoryNotice && <div className="notice success" role="status">{issueCategoryNotice}</div>}
+            {issueCategoryError && <div className="notice error" role="alert">{issueCategoryError}</div>}
+
+            <form className="category-form" onSubmit={createIssueCategory}>
+              <label>
+                Category name
+                <input
+                  value={issueCategoryName}
+                  onChange={(event) => setIssueCategoryName(event.target.value)}
+                  maxLength="80"
+                  placeholder="e.g. Water supply"
+                  required
+                />
+              </label>
+              <button className="submit-button" type="submit" disabled={savingIssueCategory}>
+                {savingIssueCategory ? 'Adding…' : 'Add category'}
+              </button>
+            </form>
+
+            {issueCategories.length > 0 && (
+              <ul className="department-list category-list">
+                {issueCategories.map((category) => (
+                  <li key={category.id}>
+                    <div className="category-admin-name">
+                      <strong>{category.name}</strong>
+                      <span className={category.isActive ? 'category-state active' : 'category-state'}>
+                        {category.isActive ? 'Active' : 'Inactive'}
+                      </span>
+                    </div>
+                    <button
+                      className="secondary-action"
+                      type="button"
+                      disabled={togglingIssueCategoryId === category.id}
+                      onClick={() => toggleIssueCategory(category)}
+                    >
+                      {togglingIssueCategoryId === category.id
+                        ? 'Saving…'
+                        : category.isActive ? 'Deactivate' : 'Activate'}
+                    </button>
                   </li>
                 ))}
               </ul>

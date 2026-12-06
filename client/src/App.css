@@ -352,6 +352,12 @@ textarea { resize: vertical; min-height: 104px; line-height: 1.55; }
 .department-list { display: grid; gap: 8px; margin: 18px 0 0; padding: 0; list-style: none; }
 .department-list li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid #e8eee9; border-radius: 8px; color: #647771; font-size: 12px; }
 .department-list strong { color: #38534b; }
+.category-form { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 12px; }
+.category-form .submit-button { min-width: 140px; margin: 0; min-height: 42px; }
+.category-list li { align-items: center; }
+.category-admin-name { display: flex; align-items: center; gap: 10px; }
+.category-state { color: #8a6c2e; font-size: 10px; font-weight: 700; }
+.category-state.active { color: #327254; }
 .assignment-controls h3 { margin: 0; color: #38534b; font-size: 13px; }
 .assignment-grid { display: grid; grid-template-columns: 1fr 1fr 0.7fr; gap: 10px; }
 .assignment-summary { margin: -3px 0 0; color: #82928b; font-size: 11px; }
@@ -410,7 +416,8 @@ textarea { resize: vertical; min-height: 104px; line-height: 1.55; }
   .workspace-grid { gap: 14px; padding-bottom: 42px; }
   .form-panel, .reports-panel { padding: 18px; border-radius: 13px; }
   .department-admin-panel { padding: 18px; }
-  .department-form, .assignment-grid { grid-template-columns: 1fr; }
+  .department-form, .category-form, .assignment-grid { grid-template-columns: 1fr; }
+  .category-form .submit-button { grid-column: auto; }
   .department-list li { flex-direction: column; gap: 4px; }
   .panel-heading h2 { font-size: 18px; }
   .field-row { gap: 9px; }
