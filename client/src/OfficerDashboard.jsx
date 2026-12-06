@@ -34,12 +34,14 @@ export default function OfficerDashboard({
   const [saveError, setSaveError] = useState('')
   const [optionsError, setOptionsError] = useState('')
   const [departments, setDepartments] = useState([])
+  const [adminDepartments, setAdminDepartments] = useState([])
   const [officers, setOfficers] = useState([])
   const [departmentName, setDepartmentName] = useState('')
   const [departmentDescription, setDepartmentDescription] = useState('')
   const [savingDepartment, setSavingDepartment] = useState(false)
   const [departmentNotice, setDepartmentNotice] = useState('')
   const [departmentError, setDepartmentError] = useState('')
+  const [togglingDepartmentId, setTogglingDepartmentId] = useState(null)
   const [issueCategories, setIssueCategories] = useState([])
   const [issueCategoryName, setIssueCategoryName] = useState('')
   const [savingIssueCategory, setSavingIssueCategory] = useState(false)
@@ -76,6 +78,7 @@ export default function OfficerDashboard({
         readResponse(officerResponse, 'Could not load officers.'),
       ])
 
+      if (isAdministrator) setAdminDepartments(departmentData)
       setDepartments(departmentData.filter((department) => department.isActive !== false))
       setOfficers(officerData)
     } catch (loadError) {
@@ -255,6 +258,30 @@ export default function OfficerDashboard({
       setDepartmentError(createError.message || 'Could not create this department.')
     } finally {
       setSavingDepartment(false)
+    }
+  }
+
+  async function toggleDepartment(department) {
+    setTogglingDepartmentId(department.id)
+    setDepartmentNotice('')
+    setDepartmentError('')
+
+    try {
+      const response = await fetch(`/api/admin/departments/${department.id}/active`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.accessToken}`,
+        },
+        body: JSON.stringify({ isActive: !department.isActive }),
+      })
+      const updatedDepartment = await readResponse(response, 'Could not update this department.')
+      setDepartmentNotice(`${updatedDepartment.name} ${updatedDepartment.isActive ? 'activated' : 'deactivated'}.`)
+      await loadAssignmentOptions()
+    } catch (updateError) {
+      setDepartmentError(updateError.message || 'Could not update this department.')
+    } finally {
+      setTogglingDepartmentId(null)
     }
   }
 
@@ -495,12 +522,29 @@ export default function OfficerDashboard({
               </button>
             </form>
 
-            {departments.length > 0 && (
+            {adminDepartments.length > 0 && (
               <ul className="department-list">
-                {departments.map((department) => (
+                {adminDepartments.map((department) => (
                   <li key={department.id}>
-                    <strong>{department.name}</strong>
-                    {department.description && <span>{department.description}</span>}
+                    <div className="department-item-details">
+                      <div className="category-admin-name">
+                        <strong>{department.name}</strong>
+                        <span className={department.isActive ? 'category-state active' : 'category-state'}>
+                          {department.isActive ? 'Active' : 'Inactive'}
+                        </span>
+                      </div>
+                      {department.description && <span>{department.description}</span>}
+                    </div>
+                    <button
+                      className="secondary-action"
+                      type="button"
+                      disabled={togglingDepartmentId === department.id}
+                      onClick={() => toggleDepartment(department)}
+                    >
+                      {togglingDepartmentId === department.id
+                        ? 'Saving…'
+                        : department.isActive ? 'Deactivate' : 'Activate'}
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -690,6 +734,11 @@ export default function OfficerDashboard({
                             onChange={(event) => updateDraft(report, 'departmentId', event.target.value)}
                           >
                             <option value="">Unassigned</option>
+                            {draft.departmentId && !departments.some((department) => String(department.id) === draft.departmentId) && (
+                              <option value={draft.departmentId}>
+                                {report.departmentName || 'Inactive department'} (inactive)
+                              </option>
+                            )}
                             {departments.map((department) => (
                               <option key={department.id} value={department.id}>{department.name}</option>
                             ))}

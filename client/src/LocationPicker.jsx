@@ -1,7 +1,9 @@
+import { useEffect } from 'react'
 import {
   CircleMarker,
   MapContainer,
   TileLayer,
+  useMap,
   useMapEvents,
 } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -16,9 +18,24 @@ function MapClickHandler({ onLocationSelect }) {
   return null
 }
 
+function MapRecenter({ target }) {
+  const map = useMap()
+
+  useEffect(() => {
+    if (!target) return
+
+    map.flyTo([target.latitude, target.longitude], Math.max(map.getZoom(), 15), {
+      duration: 0.6,
+    })
+  }, [map, target])
+
+  return null
+}
+
 export default function LocationPicker({
   latitude,
   longitude,
+  recenterTarget,
   onLocationSelect,
 }) {
   const latitudeValue = Number(latitude)
@@ -49,6 +66,7 @@ export default function LocationPicker({
       />
 
       <MapClickHandler onLocationSelect={onLocationSelect} />
+      <MapRecenter target={recenterTarget} />
 
       {position && (
         <CircleMarker

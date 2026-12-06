@@ -385,6 +385,31 @@ app.MapGet("/api/admin/departments", async Task<IResult> (
 })
 .RequireAuthorization(policy => policy.RequireRole("Administrator"));
 
+app.MapPatch("/api/admin/departments/{id:int}/active", async Task<IResult> (
+    int id,
+    UpdateDepartmentStatusRequest request,
+    AppDbContext db) =>
+{
+    var department = await db.Departments.FindAsync(id);
+
+    if (department is null)
+    {
+        return Results.NotFound();
+    }
+
+    department.IsActive = request.IsActive;
+    await db.SaveChangesAsync();
+
+    return Results.Ok(new
+    {
+        department.Id,
+        department.Name,
+        department.Description,
+        department.IsActive
+    });
+})
+.RequireAuthorization(policy => policy.RequireRole("Administrator"));
+
 app.MapGet("/api/admin/users", async Task<IResult> (
     UserManager<ApplicationUser> userManager) =>
 {
@@ -734,14 +759,14 @@ app.MapPatch("/api/reports/{id:int}/assignment", async Task<IResult> (
     Department? department = null;
     if (request.DepartmentId is int departmentId)
     {
-        department = await db.Departments.FirstOrDefaultAsync(item =>
-            item.Id == departmentId && item.IsActive);
+        department = await db.Departments.FindAsync(departmentId);
 
-        if (department is null)
+        if (department is null ||
+            (!department.IsActive && department.Id != report.DepartmentId))
         {
             return Results.BadRequest(new
             {
-                message = "Select an active department."
+                message = "Select an active department. An inactive department can only remain on its existing report."
             });
         }
     }

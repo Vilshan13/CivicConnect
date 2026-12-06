@@ -24,6 +24,11 @@ function App() {
   const [session, setSession] = useState(null)
   const [photoFile, setPhotoFile] = useState(null)
   const [photoPreview, setPhotoPreview] = useState('')
+  const locationRequestRef = useRef(0)
+  const [locating, setLocating] = useState(false)
+  const [locationMessage, setLocationMessage] = useState('')
+  const [locationError, setLocationError] = useState('')
+  const [gpsMapTarget, setGpsMapTarget] = useState(null)
   const [notifications, setNotifications] = useState([])
   const [categories, setCategories] = useState([])
   const [categoriesLoading, setCategoriesLoading] = useState(false)
@@ -202,7 +207,30 @@ function App() {
 
   function updateField(event) {
     const { name, value } = event.target
+    if (name === 'latitude' || name === 'longitude') {
+      locationRequestRef.current += 1
+      setLocating(false)
+    }
     setForm((current) => ({ ...current, [name]: value }))
+  }
+
+  function applyLocation(coords) {
+    const latitude = coords.latitude.toFixed(6)
+    const longitude = coords.longitude.toFixed(6)
+    setForm((current) => ({ ...current, latitude, longitude }))
+    setGpsMapTarget({ latitude: coords.latitude, longitude: coords.longitude })
+  }
+
+  function handleMapLocationSelect(latitude, longitude) {
+    locationRequestRef.current += 1
+    setLocating(false)
+    setLocationError('')
+    setLocationMessage('Map pin updated.')
+    setForm((current) => ({
+      ...current,
+      latitude: latitude.toFixed(6),
+      longitude: longitude.toFixed(6),
+    }))
   }
 
   function handlePhotoChange(event) {
@@ -230,6 +258,57 @@ function App() {
 
     setError('')
     setPhotoFile(selectedFile)
+  }
+
+  function useCurrentLocation() {
+    const requestId = locationRequestRef.current + 1
+    locationRequestRef.current = requestId
+    setLocationMessage('')
+    setLocationError('')
+
+    if (!navigator.geolocation) {
+      setLocationError('This browser does not support location. Pin the map or enter coordinates instead.')
+      return
+    }
+
+    setLocating(true)
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        if (requestId !== locationRequestRef.current) return
+
+        applyLocation(coords)
+        setLocationMessage('Approximate location pinned. Getting a more accurate GPS fix…')
+
+        navigator.geolocation.getCurrentPosition(
+          ({ coords: accurateCoords }) => {
+            if (requestId !== locationRequestRef.current) return
+
+            applyLocation(accurateCoords)
+            setLocationMessage('Accurate current location added to the report.')
+            setLocating(false)
+          },
+          () => {
+            if (requestId !== locationRequestRef.current) return
+
+            setLocationMessage('Approximate location added. You can adjust the pin on the map.')
+            setLocating(false)
+          },
+          { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 },
+        )
+      },
+      (geoError) => {
+        if (requestId !== locationRequestRef.current) return
+
+        const messageByCode = {
+          1: 'Location permission was denied. Allow location access in your browser and try again.',
+          2: 'Your location could not be determined. Try again or pin it on the map.',
+          3: 'Finding your location timed out. Try again or pin it on the map.',
+        }
+        setLocationError(messageByCode[geoError.code] || 'Could not get your location. Try again or pin it on the map.')
+        setLocating(false)
+      },
+      { enableHighAccuracy: false, timeout: 6000, maximumAge: 60000 },
+    )
   }
 
   async function submitReport(event) {
@@ -464,20 +543,26 @@ function App() {
                 <span className="location-icon" aria-hidden="true">⌖</span>
                 <div>
                   <strong>Pinpoint the location</strong>
-                  <span>Click the map, or enter coordinates below.</span>
+                  <span>Use GPS, click the map, or enter coordinates.</span>
                 </div>
+                <button
+                  className="location-action-button"
+                  type="button"
+                  onClick={useCurrentLocation}
+                  disabled={locating}
+                >
+                  {locating ? 'Finding location…' : 'Use my location'}
+                </button>
               </div>
+
+              {locationMessage && <div className="notice success location-feedback" role="status">{locationMessage}</div>}
+              {locationError && <div className="notice error location-feedback" role="alert">{locationError}</div>}
 
               <LocationPicker
                 latitude={form.latitude}
                 longitude={form.longitude}
-                onLocationSelect={(latitude, longitude) =>
-                  setForm((current) => ({
-                    ...current,
-                    latitude: latitude.toFixed(6),
-                    longitude: longitude.toFixed(6),
-                  }))
-                }
+                recenterTarget={gpsMapTarget}
+                onLocationSelect={handleMapLocationSelect}
               />
 
               <div className="field-row coordinates">
