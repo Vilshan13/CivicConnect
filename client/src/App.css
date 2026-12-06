@@ -358,6 +358,17 @@ textarea { resize: vertical; min-height: 104px; line-height: 1.55; }
 .category-admin-name { display: flex; align-items: center; gap: 10px; }
 .category-state { color: #8a6c2e; font-size: 10px; font-weight: 700; }
 .category-state.active { color: #327254; }
+.admin-users-panel { margin-bottom: 22px; padding: 24px; }
+.admin-users-help { margin: -4px 0 16px; color: #82928b; font-size: 12px; line-height: 1.55; }
+.admin-user-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.admin-user-item { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px; border: 1px solid #e8eee9; border-radius: 9px; }
+.admin-user-info { display: grid; gap: 7px; min-width: 0; }
+.admin-user-info > strong { overflow-wrap: anywhere; color: #38534b; font-size: 12px; }
+.user-role-list { display: flex; flex-wrap: wrap; gap: 5px; }
+.user-role, .protected-role { padding: 4px 7px; border-radius: 999px; color: #55766a; background: #f0f5f1; font-size: 9px; font-weight: 700; }
+.user-role.role-officer { color: #365b88; background: #edf4fc; }
+.user-role.role-administrator, .protected-role { color: #7a651f; background: #fff7df; }
+.protected-role { flex: 0 0 auto; }
 .assignment-controls h3 { margin: 0; color: #38534b; font-size: 13px; }
 .assignment-grid { display: grid; grid-template-columns: 1fr 1fr 0.7fr; gap: 10px; }
 .assignment-summary { margin: -3px 0 0; color: #82928b; font-size: 11px; }
@@ -416,9 +427,11 @@ textarea { resize: vertical; min-height: 104px; line-height: 1.55; }
   .workspace-grid { gap: 14px; padding-bottom: 42px; }
   .form-panel, .reports-panel { padding: 18px; border-radius: 13px; }
   .department-admin-panel { padding: 18px; }
+  .admin-users-panel { padding: 18px; }
   .department-form, .category-form, .assignment-grid { grid-template-columns: 1fr; }
   .category-form .submit-button { grid-column: auto; }
   .department-list li { flex-direction: column; gap: 4px; }
+  .admin-user-item { align-items: flex-start; flex-direction: column; }
   .panel-heading h2 { font-size: 18px; }
   .field-row { gap: 9px; }
   .notification-item { flex-direction: column; }

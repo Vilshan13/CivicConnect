@@ -385,6 +385,76 @@ app.MapGet("/api/admin/departments", async Task<IResult> (
 })
 .RequireAuthorization(policy => policy.RequireRole("Administrator"));
 
+app.MapGet("/api/admin/users", async Task<IResult> (
+    UserManager<ApplicationUser> userManager) =>
+{
+    var users = await userManager.Users
+        .OrderBy(account => account.Email)
+        .ToListAsync();
+    var userSummaries = new List<object>();
+
+    foreach (var account in users)
+    {
+        var roles = await userManager.GetRolesAsync(account);
+        userSummaries.Add(new
+        {
+            account.Id,
+            account.Email,
+            roles,
+            isAdministrator = roles.Contains("Administrator")
+        });
+    }
+
+    return Results.Ok(userSummaries);
+})
+.RequireAuthorization(policy => policy.RequireRole("Administrator"));
+
+app.MapPatch("/api/admin/users/{id}/officer-access", async Task<IResult> (
+    string id,
+    UpdateOfficerAccessRequest request,
+    UserManager<ApplicationUser> userManager) =>
+{
+    var account = await userManager.FindByIdAsync(id);
+
+    if (account is null)
+    {
+        return Results.NotFound();
+    }
+
+    var roles = await userManager.GetRolesAsync(account);
+    if (roles.Contains("Administrator"))
+    {
+        return Results.BadRequest(new
+        {
+            message = "Administrator access cannot be changed from this screen."
+        });
+    }
+
+    var alreadyHasOfficerAccess = roles.Contains("Officer");
+    if (alreadyHasOfficerAccess != request.Enabled)
+    {
+        var result = request.Enabled
+            ? await userManager.AddToRoleAsync(account, "Officer")
+            : await userManager.RemoveFromRoleAsync(account, "Officer");
+
+        if (!result.Succeeded)
+        {
+            return Results.BadRequest(new
+            {
+                message = string.Join(" ", result.Errors.Select(error => error.Description))
+            });
+        }
+    }
+
+    return Results.Ok(new
+    {
+        account.Id,
+        account.Email,
+        roles = await userManager.GetRolesAsync(account)
+    });
+})
+.RequireAuthorization(policy => policy.RequireRole("Administrator"));
+
 app.MapGet("/api/categories", async Task<IResult> (AppDbContext db) =>
 {
     var categories = await db.IssueCategories

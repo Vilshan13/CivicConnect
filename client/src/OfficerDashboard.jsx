@@ -52,6 +52,10 @@ export default function OfficerDashboard({
   const [togglingPilotAreaId, setTogglingPilotAreaId] = useState(null)
   const [pilotAreaNotice, setPilotAreaNotice] = useState('')
   const [pilotAreaError, setPilotAreaError] = useState('')
+  const [adminUsers, setAdminUsers] = useState([])
+  const [adminUsersError, setAdminUsersError] = useState('')
+  const [updatingAdminUserId, setUpdatingAdminUserId] = useState(null)
+  const [adminUsersNotice, setAdminUsersNotice] = useState('')
   const isAdministrator = session.roles?.includes('Administrator') ?? false
 
   async function loadAssignmentOptions() {
@@ -115,6 +119,23 @@ export default function OfficerDashboard({
 
   useEffect(() => {
     if (isAdministrator) loadPilotAreas()
+  }, [session.accessToken, isAdministrator])
+
+  async function loadAdminUsers() {
+    try {
+      const response = await fetch('/api/admin/users', {
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+      })
+      const data = await readResponse(response, 'Could not load users.')
+      setAdminUsers(data)
+      setAdminUsersError('')
+    } catch (loadError) {
+      setAdminUsersError(loadError.message || 'Could not load users.')
+    }
+  }
+
+  useEffect(() => {
+    if (isAdministrator) loadAdminUsers()
   }, [session.accessToken, isAdministrator])
 
   function updateDraft(report, field, value) {
@@ -337,6 +358,33 @@ export default function OfficerDashboard({
     }
   }
 
+  async function toggleOfficerAccess(account) {
+    const enabled = !account.roles.includes('Officer')
+    setUpdatingAdminUserId(account.id)
+    setAdminUsersNotice('')
+    setAdminUsersError('')
+
+    try {
+      const response = await fetch(`/api/admin/users/${encodeURIComponent(account.id)}/officer-access`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.accessToken}`,
+        },
+        body: JSON.stringify({ enabled }),
+      })
+      const updatedAccount = await readResponse(response, 'Could not update this user role.')
+      setAdminUsers((current) => current.map((item) => (
+        item.id === updatedAccount.id ? { ...item, roles: updatedAccount.roles } : item
+      )))
+      setAdminUsersNotice(`${updatedAccount.email} ${enabled ? 'now has' : 'no longer has'} Officer access.`)
+    } catch (updateError) {
+      setAdminUsersError(updateError.message || 'Could not update this user role.')
+    } finally {
+      setUpdatingAdminUserId(null)
+    }
+  }
+
   return (
     <div className="app-shell">
       <header className="site-header">
@@ -356,6 +404,58 @@ export default function OfficerDashboard({
           <h1>{isAdministrator ? 'Administration' : 'Officer dashboard'}<br /><span>Community reports.</span></h1>
           <p className="intro-copy">Review reports, assign the responsible team, and keep citizens informed.</p>
         </section>
+
+        {isAdministrator && (
+          <section className="panel department-admin-panel admin-users-panel" aria-labelledby="admin-users-title">
+            <div className="panel-heading">
+              <div>
+                <p className="eyebrow">Administrator tools</p>
+                <h2 id="admin-users-title">Manage users and roles</h2>
+              </div>
+              <span className="report-count">{adminUsers.length} users</span>
+            </div>
+
+            <p className="admin-users-help">
+              Registered users appear here. Grant Officer access to let a user review and update reports.
+              They need to sign out and back in for a role change to take effect. Administrator access is protected here.
+            </p>
+            {adminUsersNotice && <div className="notice success" role="status">{adminUsersNotice}</div>}
+            {adminUsersError && <div className="notice error" role="alert">{adminUsersError}</div>}
+
+            {adminUsers.length === 0 && !adminUsersError ? (
+              <p className="empty-state">Loading users…</p>
+            ) : (
+              <ul className="admin-user-list">
+                {adminUsers.map((account) => (
+                  <li key={account.id} className="admin-user-item">
+                    <div className="admin-user-info">
+                      <strong>{account.email || 'No email address'}</strong>
+                      <div className="user-role-list" aria-label="Account roles">
+                        {account.roles.map((role) => (
+                          <span className={`user-role role-${role.toLowerCase()}`} key={role}>{role}</span>
+                        ))}
+                      </div>
+                    </div>
+                    {account.isAdministrator ? (
+                      <span className="protected-role">Administrator protected</span>
+                    ) : (
+                      <button
+                        className="secondary-action"
+                        type="button"
+                        disabled={updatingAdminUserId === account.id}
+                        onClick={() => toggleOfficerAccess(account)}
+                      >
+                        {updatingAdminUserId === account.id
+                          ? 'Saving…'
+                          : account.roles.includes('Officer') ? 'Remove Officer role' : 'Grant Officer role'}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
 
         {isAdministrator && (
           <section className="panel department-admin-panel" aria-labelledby="department-admin-title">
