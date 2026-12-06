@@ -283,6 +283,25 @@ textarea { resize: vertical; min-height: 104px; line-height: 1.55; }
 
 .reports-heading { margin-bottom: 18px; }
 .report-list { display: grid; gap: 11px; }
+.dashboard-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px; margin: 0 0 15px; }
+.summary-card { display: grid; gap: 5px; padding: 12px; border: 1px solid #e8eee9; border-radius: 9px; background: #fbfcfb; }
+.summary-card span { color: #71847c; font-size: 10px; }
+.summary-card strong { color: #1d5141; font-size: 20px; line-height: 1; }
+.summary-priority strong { color: #9a7024; }
+.report-breakdown { margin: 0 0 16px; padding: 11px 12px; border: 1px solid #e8eee9; border-radius: 9px; color: #557168; font-size: 11px; }
+.report-breakdown summary { cursor: pointer; font-weight: 650; }
+.breakdown-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 12px; }
+.breakdown-grid h3 { margin: 0 0 7px; color: #38534b; font-size: 11px; }
+.breakdown-grid ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.breakdown-grid li { display: flex; justify-content: space-between; gap: 8px; color: #71847c; }
+.breakdown-grid li span { overflow-wrap: anywhere; }
+.breakdown-grid li strong { color: #38534b; }
+.breakdown-grid .field-hint { margin: 0; }
+.report-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; gap: 9px; margin-bottom: 8px; }
+.report-filters label { gap: 5px; font-size: 10px; }
+.report-filters select { padding: 9px 10px; font-size: 11px; }
+.clear-filters { min-height: 36px; white-space: nowrap; }
+.filter-result-count { margin: 0 0 11px; color: #82928b; font-size: 10px; }
 
 .notifications-section {
   margin-top: 24px;
@@ -421,6 +440,9 @@ textarea { resize: vertical; min-height: 104px; line-height: 1.55; }
   .assignment-grid { grid-template-columns: 1fr 1fr; }
   .department-form { grid-template-columns: 1fr 1fr; }
   .department-form .submit-button { grid-column: 1 / -1; }
+  .dashboard-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .report-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .clear-filters { justify-self: start; }
 }
 
 @media (max-width: 520px) {
@@ -436,6 +458,9 @@ textarea { resize: vertical; min-height: 104px; line-height: 1.55; }
   .department-admin-panel { padding: 18px; }
   .admin-users-panel { padding: 18px; }
   .department-form, .category-form, .assignment-grid { grid-template-columns: 1fr; }
+  .dashboard-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .breakdown-grid { grid-template-columns: 1fr; gap: 12px; }
+  .report-filters { grid-template-columns: 1fr; }
   .category-form .submit-button { grid-column: auto; }
   .department-list li { flex-direction: column; gap: 4px; }
   .admin-user-item { align-items: flex-start; flex-direction: column; }

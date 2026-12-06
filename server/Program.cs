@@ -325,9 +325,23 @@ app.MapGet("/api/reports/{id:int}", async Task<IResult> (
 .RequireAuthorization(policy => policy.RequireRole("Citizen"));
 
 app.MapGet("/api/officer/reports", async Task<IResult> (
+    ClaimsPrincipal user,
     AppDbContext db) =>
 {
-    var reports = await db.Reports
+    var reportsQuery = db.Reports.AsQueryable();
+
+    if (!user.IsInRole("Administrator"))
+    {
+        var officerId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(officerId))
+        {
+            return Results.Unauthorized();
+        }
+
+        reportsQuery = reportsQuery.Where(report => report.AssignedOfficerId == officerId);
+    }
+
+    var reports = await reportsQuery
         .Include(report => report.StatusHistory)
         .Include(report => report.Department)
         .Include(report => report.AssignedOfficer)
@@ -829,13 +843,13 @@ app.MapPatch("/api/reports/{id:int}/assignment", async Task<IResult> (
         report.Priority
     });
 })
-.RequireAuthorization(policy =>
-    policy.RequireRole("Officer", "Administrator"));
+.RequireAuthorization(policy => policy.RequireRole("Administrator"));
 
 app.MapPatch("/api/reports/{id:int}/status",
     async Task<IResult> (
         int id,
         UpdateReportStatusRequest request,
+        ClaimsPrincipal user,
         AppDbContext db) =>
 {
     var report = await db.Reports.FindAsync(id);
@@ -843,6 +857,20 @@ app.MapPatch("/api/reports/{id:int}/status",
     if (report is null)
     {
         return Results.NotFound();
+    }
+
+    if (!user.IsInRole("Administrator"))
+    {
+        var officerId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(officerId))
+        {
+            return Results.Unauthorized();
+        }
+
+        if (report.AssignedOfficerId != officerId)
+        {
+            return Results.Forbid();
+        }
     }
 
     var allowedStatuses = new[]

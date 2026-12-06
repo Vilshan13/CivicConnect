@@ -58,7 +58,24 @@ export default function OfficerDashboard({
   const [adminUsersError, setAdminUsersError] = useState('')
   const [updatingAdminUserId, setUpdatingAdminUserId] = useState(null)
   const [adminUsersNotice, setAdminUsersNotice] = useState('')
+  const [reportFilters, setReportFilters] = useState({ status: '', category: '', area: '', priority: '' })
   const isAdministrator = session.roles?.includes('Administrator') ?? false
+  const dashboardStatuses = ['Submitted', 'Under Review', 'Assigned', 'In Progress', 'Resolved']
+  const reportStatuses = [...new Set([...dashboardStatuses, ...reports.map((report) => report.status)])]
+  const reportCategories = [...new Set(reports.map((report) => report.category).filter(Boolean))].sort()
+  const reportAreas = [...new Set(reports.map((report) => report.areaName).filter(Boolean))].sort()
+  const countReports = (predicate) => reports.filter(predicate).length
+  const filteredReports = reports.filter((report) => (
+    (!reportFilters.status || report.status === reportFilters.status)
+    && (!reportFilters.category || report.category === reportFilters.category)
+    && (!reportFilters.area || report.areaName === reportFilters.area)
+    && (!reportFilters.priority || (report.priority || 'Normal') === reportFilters.priority)
+  ))
+  const hasActiveFilters = Object.values(reportFilters).some(Boolean)
+
+  function clearReportFilters() {
+    setReportFilters({ status: '', category: '', area: '', priority: '' })
+  }
 
   async function loadAssignmentOptions() {
     setOptionsError('')
@@ -429,7 +446,11 @@ export default function OfficerDashboard({
         <section className="intro">
           <p className="eyebrow">CivicConnect staff</p>
           <h1>{isAdministrator ? 'Administration' : 'Officer dashboard'}<br /><span>Community reports.</span></h1>
-          <p className="intro-copy">Review reports, assign the responsible team, and keep citizens informed.</p>
+          <p className="intro-copy">
+            {isAdministrator
+              ? 'Review all reports, assign them to the right officer, and keep citizens informed.'
+              : 'Review the reports assigned to your account and keep citizens informed.'}
+          </p>
         </section>
 
         {isAdministrator && (
@@ -667,8 +688,8 @@ export default function OfficerDashboard({
         <section className="panel reports-panel officer-panel" aria-labelledby="officer-reports-title">
           <div className="panel-heading reports-heading">
             <div>
-              <p className="eyebrow">Reports across the community</p>
-              <h2 id="officer-reports-title">All reports</h2>
+              <p className="eyebrow">{isAdministrator ? 'Reports across the community' : 'Assigned to your account'}</p>
+              <h2 id="officer-reports-title">{isAdministrator ? 'All reports' : 'Your assigned reports'}</h2>
             </div>
             <span className="report-count">{reports.length} total</span>
           </div>
@@ -678,17 +699,127 @@ export default function OfficerDashboard({
             <div className="notice error" role="alert">{saveError || optionsError || error}</div>
           )}
 
+          <div className="dashboard-summary" aria-label="Report summaries">
+            <div className="summary-card">
+              <span>Total reports</span>
+              <strong>{reports.length}</strong>
+            </div>
+            <div className="summary-card">
+              <span>Submitted</span>
+              <strong>{countReports((report) => report.status === 'Submitted')}</strong>
+            </div>
+            <div className="summary-card">
+              <span>In progress</span>
+              <strong>{countReports((report) => report.status === 'In Progress')}</strong>
+            </div>
+            <div className="summary-card">
+              <span>Resolved</span>
+              <strong>{countReports((report) => report.status === 'Resolved')}</strong>
+            </div>
+            <div className="summary-card summary-priority">
+              <span>High priority</span>
+              <strong>{countReports((report) => report.priority === 'High')}</strong>
+            </div>
+          </div>
+
+          <details className="report-breakdown">
+            <summary>Counts by status, category, and area</summary>
+            <div className="breakdown-grid">
+              <div>
+                <h3>Status</h3>
+                <ul>
+                  {reportStatuses.map((status) => (
+                    <li key={status}><span>{status}</span><strong>{countReports((report) => report.status === status)}</strong></li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <h3>Category</h3>
+                {reportCategories.length ? (
+                  <ul>
+                    {reportCategories.map((category) => (
+                      <li key={category}><span>{category}</span><strong>{countReports((report) => report.category === category)}</strong></li>
+                    ))}
+                  </ul>
+                ) : <p className="field-hint">No category data yet.</p>}
+              </div>
+              <div>
+                <h3>Area</h3>
+                {reportAreas.length ? (
+                  <ul>
+                    {reportAreas.map((area) => (
+                      <li key={area}><span>{area}</span><strong>{countReports((report) => report.areaName === area)}</strong></li>
+                    ))}
+                  </ul>
+                ) : <p className="field-hint">No area data yet.</p>}
+              </div>
+            </div>
+          </details>
+
+          <div className="report-filters" aria-label="Filter reports">
+            <label>
+              Status
+              <select value={reportFilters.status} onChange={(event) => setReportFilters((current) => ({ ...current, status: event.target.value }))}>
+                <option value="">All statuses</option>
+                {reportStatuses.map((status) => (
+                  <option key={status} value={status}>{status} ({countReports((report) => report.status === status)})</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Category
+              <select value={reportFilters.category} onChange={(event) => setReportFilters((current) => ({ ...current, category: event.target.value }))}>
+                <option value="">All categories</option>
+                {reportCategories.map((category) => (
+                  <option key={category} value={category}>{category} ({countReports((report) => report.category === category)})</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Area
+              <select value={reportFilters.area} onChange={(event) => setReportFilters((current) => ({ ...current, area: event.target.value }))}>
+                <option value="">All areas</option>
+                {reportAreas.map((area) => (
+                  <option key={area} value={area}>{area} ({countReports((report) => report.areaName === area)})</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Priority
+              <select value={reportFilters.priority} onChange={(event) => setReportFilters((current) => ({ ...current, priority: event.target.value }))}>
+                <option value="">All priorities</option>
+                {priorities.map((priority) => (
+                  <option key={priority} value={priority}>{priority} ({countReports((report) => (report.priority || 'Normal') === priority)})</option>
+                ))}
+              </select>
+            </label>
+            {hasActiveFilters && (
+              <button className="secondary-action clear-filters" type="button" onClick={clearReportFilters}>
+                Clear filters
+              </button>
+            )}
+          </div>
+          <p className="filter-result-count" aria-live="polite">
+            Showing {filteredReports.length} of {reports.length} reports
+          </p>
+
           {loading ? (
             <p className="empty-state">Loading reports…</p>
           ) : reports.length === 0 ? (
             <div className="empty-state">
               <span className="empty-icon" aria-hidden="true">＋</span>
-              <strong>No reports yet</strong>
-              <span>Citizen reports will show up here.</span>
+              <strong>{isAdministrator ? 'No reports yet' : 'No reports assigned yet'}</strong>
+              <span>{isAdministrator ? 'Citizen reports will show up here.' : 'When an administrator assigns you a report, it will appear here.'}</span>
+            </div>
+          ) : filteredReports.length === 0 ? (
+            <div className="empty-state">
+              <strong>No reports match these filters</strong>
+              <span>Change a filter or clear them to see all reports.</span>
+              <button className="secondary-action" type="button" onClick={clearReportFilters}>Clear filters</button>
             </div>
           ) : (
             <div className="report-list">
-              {reports.map((report) => {
+              {filteredReports.map((report) => {
                 const draft = { ...reportDraft(report), ...drafts[report.id] }
 
                 return (
@@ -724,60 +855,62 @@ export default function OfficerDashboard({
                       </details>
                     )}
 
-                    <div className="officer-update assignment-controls">
-                      <h3>Department and priority</h3>
-                      <div className="assignment-grid">
-                        <label>
-                          Department
-                          <select
-                            value={draft.departmentId}
-                            onChange={(event) => updateDraft(report, 'departmentId', event.target.value)}
-                          >
-                            <option value="">Unassigned</option>
-                            {draft.departmentId && !departments.some((department) => String(department.id) === draft.departmentId) && (
-                              <option value={draft.departmentId}>
-                                {report.departmentName || 'Inactive department'} (inactive)
-                              </option>
-                            )}
-                            {departments.map((department) => (
-                              <option key={department.id} value={department.id}>{department.name}</option>
-                            ))}
-                          </select>
-                        </label>
-                        <label>
-                          Officer
-                          <select
-                            value={draft.assignedOfficerId}
-                            onChange={(event) => updateDraft(report, 'assignedOfficerId', event.target.value)}
-                          >
-                            <option value="">Unassigned</option>
-                            {officers.map((officer) => (
-                              <option key={officer.id} value={officer.id}>{officer.email}</option>
-                            ))}
-                          </select>
-                        </label>
-                        <label>
-                          Priority
-                          <select
-                            value={draft.priority}
-                            onChange={(event) => updateDraft(report, 'priority', event.target.value)}
-                          >
-                            {priorities.map((priority) => <option key={priority}>{priority}</option>)}
-                          </select>
-                        </label>
+                    {isAdministrator && (
+                      <div className="officer-update assignment-controls">
+                        <h3>Department and priority</h3>
+                        <div className="assignment-grid">
+                          <label>
+                            Department
+                            <select
+                              value={draft.departmentId}
+                              onChange={(event) => updateDraft(report, 'departmentId', event.target.value)}
+                            >
+                              <option value="">Unassigned</option>
+                              {draft.departmentId && !departments.some((department) => String(department.id) === draft.departmentId) && (
+                                <option value={draft.departmentId}>
+                                  {report.departmentName || 'Inactive department'} (inactive)
+                                </option>
+                              )}
+                              {departments.map((department) => (
+                                <option key={department.id} value={department.id}>{department.name}</option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            Officer
+                            <select
+                              value={draft.assignedOfficerId}
+                              onChange={(event) => updateDraft(report, 'assignedOfficerId', event.target.value)}
+                            >
+                              <option value="">Unassigned</option>
+                              {officers.map((officer) => (
+                                <option key={officer.id} value={officer.id}>{officer.email}</option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            Priority
+                            <select
+                              value={draft.priority}
+                              onChange={(event) => updateDraft(report, 'priority', event.target.value)}
+                            >
+                              {priorities.map((priority) => <option key={priority}>{priority}</option>)}
+                            </select>
+                          </label>
+                        </div>
+                        <p className="assignment-summary">
+                          Current: {report.departmentName || 'No department'} · {report.assignedOfficerEmail || 'No officer'} · {report.priority || 'Normal'} priority
+                        </p>
+                        <button
+                          className="secondary-action"
+                          type="button"
+                          disabled={savingAssignmentId === report.id}
+                          onClick={() => saveAssignment(report)}
+                        >
+                          {savingAssignmentId === report.id ? 'Saving…' : 'Save assignment'}
+                        </button>
                       </div>
-                      <p className="assignment-summary">
-                        Current: {report.departmentName || 'No department'} · {report.assignedOfficerEmail || 'No officer'} · {report.priority || 'Normal'} priority
-                      </p>
-                      <button
-                        className="secondary-action"
-                        type="button"
-                        disabled={savingAssignmentId === report.id}
-                        onClick={() => saveAssignment(report)}
-                      >
-                        {savingAssignmentId === report.id ? 'Saving…' : 'Save assignment'}
-                      </button>
-                    </div>
+                    )}
 
                     <div className="officer-update">
                       <label>
