@@ -494,6 +494,59 @@ app.MapPatch("/api/admin/users/{id}/officer-access", async Task<IResult> (
 })
 .RequireAuthorization(policy => policy.RequireRole("Administrator"));
 
+app.MapDelete("/api/admin/users/{id}", async Task<IResult> (
+    string id,
+    UserManager<ApplicationUser> userManager,
+    AppDbContext db) =>
+{
+    var account = await userManager.FindByIdAsync(id);
+    if (account is null)
+    {
+        return Results.NotFound();
+    }
+
+    var roles = await userManager.GetRolesAsync(account);
+    if (roles.Contains("Administrator"))
+    {
+        return Results.BadRequest(new
+        {
+            message = "Administrator accounts cannot be deleted from this screen."
+        });
+    }
+
+    if (!roles.Contains("Citizen"))
+    {
+        return Results.BadRequest(new
+        {
+            message = "Only Citizen accounts can be deleted from this screen."
+        });
+    }
+
+    await using var transaction = await db.Database.BeginTransactionAsync();
+
+    // Keep reports, but remove the deleted account's citizen and officer links first.
+    await db.Reports
+        .Where(report => report.CitizenId == account.Id)
+        .ExecuteUpdateAsync(update => update.SetProperty(report => report.CitizenId, (string?)null));
+    await db.Reports
+        .Where(report => report.AssignedOfficerId == account.Id)
+        .ExecuteUpdateAsync(update => update.SetProperty(report => report.AssignedOfficerId, (string?)null));
+
+    var deleteResult = await userManager.DeleteAsync(account);
+    if (!deleteResult.Succeeded)
+    {
+        await transaction.RollbackAsync();
+        return Results.BadRequest(new
+        {
+            message = string.Join(" ", deleteResult.Errors.Select(error => error.Description))
+        });
+    }
+
+    await transaction.CommitAsync();
+    return Results.NoContent();
+})
+.RequireAuthorization(policy => policy.RequireRole("Administrator"));
+
 app.MapGet("/api/categories", async Task<IResult> (AppDbContext db) =>
 {
     var categories = await db.IssueCategories

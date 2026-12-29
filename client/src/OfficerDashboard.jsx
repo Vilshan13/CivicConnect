@@ -2,6 +2,17 @@ import { useEffect, useState } from 'react'
 
 const statuses = ['Under Review', 'Assigned', 'In Progress', 'Resolved']
 const priorities = ['Low', 'Normal', 'High']
+const adminPages = [
+  { key: 'users', title: 'Manage users and roles' },
+  { key: 'departments', title: 'Manage departments' },
+  { key: 'categories', title: 'Manage issue categories' },
+  { key: 'areas', title: 'Manage pilot areas' },
+]
+
+function getDashboardPage() {
+  const match = window.location.hash.match(/^#\/admin\/(users|departments|categories|areas)$/)
+  return match?.[1] || 'dashboard'
+}
 
 function reportDraft(report) {
   return {
@@ -57,9 +68,12 @@ export default function OfficerDashboard({
   const [adminUsers, setAdminUsers] = useState([])
   const [adminUsersError, setAdminUsersError] = useState('')
   const [updatingAdminUserId, setUpdatingAdminUserId] = useState(null)
+  const [deletingAdminUserId, setDeletingAdminUserId] = useState(null)
   const [adminUsersNotice, setAdminUsersNotice] = useState('')
   const [reportFilters, setReportFilters] = useState({ status: '', category: '', area: '', priority: '' })
+  const [dashboardPage, setDashboardPage] = useState(getDashboardPage)
   const isAdministrator = session.roles?.includes('Administrator') ?? false
+  const activePage = isAdministrator ? dashboardPage : 'dashboard'
   const dashboardStatuses = ['Submitted', 'Under Review', 'Assigned', 'In Progress', 'Resolved']
   const reportStatuses = [...new Set([...dashboardStatuses, ...reports.map((report) => report.status)])]
   const reportCategories = [...new Set(reports.map((report) => report.category).filter(Boolean))].sort()
@@ -72,6 +86,16 @@ export default function OfficerDashboard({
     && (!reportFilters.priority || (report.priority || 'Normal') === reportFilters.priority)
   ))
   const hasActiveFilters = Object.values(reportFilters).some(Boolean)
+
+  useEffect(() => {
+    function handlePageChange() {
+      setDashboardPage(getDashboardPage())
+      window.scrollTo(0, 0)
+    }
+
+    window.addEventListener('hashchange', handlePageChange)
+    return () => window.removeEventListener('hashchange', handlePageChange)
+  }, [])
 
   function clearReportFilters() {
     setReportFilters({ status: '', category: '', area: '', priority: '' })
@@ -429,10 +453,36 @@ export default function OfficerDashboard({
     }
   }
 
+  async function deleteCitizenAccount(account) {
+    const confirmed = window.confirm(
+      `Delete ${account.email || 'this citizen account'}? Their reports will remain without the account link, and any reports assigned to them will become unassigned.`,
+    )
+    if (!confirmed) return
+
+    setDeletingAdminUserId(account.id)
+    setAdminUsersNotice('')
+    setAdminUsersError('')
+
+    try {
+      const response = await fetch(`/api/admin/users/${encodeURIComponent(account.id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+      })
+      await readResponse(response, 'Could not delete this citizen account.')
+      setAdminUsers((current) => current.filter((item) => item.id !== account.id))
+      setAdminUsersNotice(`${account.email || 'Citizen account'} deleted.`)
+      await onRefresh()
+    } catch (deleteError) {
+      setAdminUsersError(deleteError.message || 'Could not delete this citizen account.')
+    } finally {
+      setDeletingAdminUserId(null)
+    }
+  }
+
   return (
     <div className="app-shell">
       <header className="site-header">
-        <a className="brand" href="#top" aria-label="CivicConnect home">
+        <a className="brand" href="#/dashboard" aria-label="CivicConnect home">
           <span className="brand-mark">C</span>
           <span>Civic<span className="brand-light">Connect</span></span>
         </a>
@@ -443,17 +493,32 @@ export default function OfficerDashboard({
       </header>
 
       <main id="top">
-        <section className="intro">
-          <p className="eyebrow">CivicConnect staff</p>
-          <h1>{isAdministrator ? 'Administration' : 'Officer dashboard'}<br /><span>Community reports.</span></h1>
-          <p className="intro-copy">
-            {isAdministrator
-              ? 'Review all reports, assign them to the right officer, and keep citizens informed.'
-              : 'Review the reports assigned to your account and keep citizens informed.'}
-          </p>
-        </section>
+        {activePage === 'dashboard' ? (
+          <>
+            <section className="intro">
+              <p className="eyebrow">CivicConnect staff</p>
+              <h1>{isAdministrator ? 'Administration' : 'Officer dashboard'}<br /><span>Community reports.</span></h1>
+              <p className="intro-copy">
+                {isAdministrator
+                  ? 'Review all reports, assign them to the right officer, and keep citizens informed.'
+                  : 'Review the reports assigned to your account and keep citizens informed.'}
+              </p>
+            </section>
+            {isAdministrator && (
+              <nav className="admin-page-nav" aria-label="Administrator tools">
+                {adminPages.map((page) => (
+                  <a key={page.key} href={`#/admin/${page.key}`}>{page.title}</a>
+                ))}
+              </nav>
+            )}
+          </>
+        ) : (
+          <div className="admin-page-back">
+            <a href="#/dashboard"><span aria-hidden="true">←</span> Back to dashboard</a>
+          </div>
+        )}
 
-        {isAdministrator && (
+        {isAdministrator && activePage === 'users' && (
           <section className="panel department-admin-panel admin-users-panel" aria-labelledby="admin-users-title">
             <div className="panel-heading">
               <div>
@@ -465,7 +530,7 @@ export default function OfficerDashboard({
 
             <p className="admin-users-help">
               Registered users appear here. Grant Officer access to let a user review and update reports.
-              They need to sign out and back in for a role change to take effect. Administrator access is protected here.
+              Role changes require a fresh sign-in. Citizen accounts can also be deleted here; their reports stay in the system without that account link. Administrator access is protected.
             </p>
             {adminUsersNotice && <div className="notice success" role="status">{adminUsersNotice}</div>}
             {adminUsersError && <div className="notice error" role="alert">{adminUsersError}</div>}
@@ -487,16 +552,28 @@ export default function OfficerDashboard({
                     {account.isAdministrator ? (
                       <span className="protected-role">Administrator protected</span>
                     ) : (
-                      <button
-                        className="secondary-action"
-                        type="button"
-                        disabled={updatingAdminUserId === account.id}
-                        onClick={() => toggleOfficerAccess(account)}
-                      >
-                        {updatingAdminUserId === account.id
-                          ? 'Saving…'
-                          : account.roles.includes('Officer') ? 'Remove Officer role' : 'Grant Officer role'}
-                      </button>
+                      <div className="admin-user-actions">
+                        <button
+                          className="secondary-action"
+                          type="button"
+                          disabled={updatingAdminUserId === account.id || deletingAdminUserId === account.id}
+                          onClick={() => toggleOfficerAccess(account)}
+                        >
+                          {updatingAdminUserId === account.id
+                            ? 'Saving…'
+                            : account.roles.includes('Officer') ? 'Remove Officer role' : 'Grant Officer role'}
+                        </button>
+                        {account.roles.includes('Citizen') && (
+                          <button
+                            className="danger-action"
+                            type="button"
+                            disabled={updatingAdminUserId === account.id || deletingAdminUserId === account.id}
+                            onClick={() => deleteCitizenAccount(account)}
+                          >
+                            {deletingAdminUserId === account.id ? 'Deleting…' : 'Delete citizen account'}
+                          </button>
+                        )}
+                      </div>
                     )}
                   </li>
                 ))}
@@ -505,7 +582,7 @@ export default function OfficerDashboard({
           </section>
         )}
 
-        {isAdministrator && (
+        {isAdministrator && activePage === 'departments' && (
           <section className="panel department-admin-panel" aria-labelledby="department-admin-title">
             <div className="panel-heading">
               <div>
@@ -573,7 +650,7 @@ export default function OfficerDashboard({
           </section>
         )}
 
-        {isAdministrator && (
+        {isAdministrator && activePage === 'categories' && (
           <section className="panel department-admin-panel category-admin-panel" aria-labelledby="category-admin-title">
             <div className="panel-heading">
               <div>
@@ -629,7 +706,7 @@ export default function OfficerDashboard({
           </section>
         )}
 
-        {isAdministrator && (
+        {isAdministrator && activePage === 'areas' && (
           <section className="panel department-admin-panel category-admin-panel" aria-labelledby="pilot-area-admin-title">
             <div className="panel-heading">
               <div>
@@ -685,7 +762,7 @@ export default function OfficerDashboard({
           </section>
         )}
 
-        <section className="panel reports-panel officer-panel" aria-labelledby="officer-reports-title">
+        {activePage === 'dashboard' && <section className="panel reports-panel officer-panel" aria-labelledby="officer-reports-title">
           <div className="panel-heading reports-heading">
             <div>
               <p className="eyebrow">{isAdministrator ? 'Reports across the community' : 'Assigned to your account'}</p>
@@ -824,6 +901,9 @@ export default function OfficerDashboard({
 
                 return (
                   <article className="report-card officer-report-card" key={report.id}>
+                    <details className="staff-report-disclosure">
+                      <summary><span>{report.title}</span></summary>
+                      <div className="staff-report-content">
                     <div className="report-card-top">
                       <span className="category-tag">{report.category}</span>
                       <span className={`status-tag status-${report.status.toLowerCase().replaceAll(' ', '-')}`}>
@@ -833,7 +913,6 @@ export default function OfficerDashboard({
                     {report.photoPath && (
                       <img className="report-photo" src={report.photoPath} alt={`Photo for ${report.title}`} loading="lazy" />
                     )}
-                    <h3>{report.title}</h3>
                     <p className="report-description">{report.description}</p>
                     <div className="report-meta">
                       <span><span aria-hidden="true">⌖</span> {report.areaName}</span>
@@ -858,7 +937,7 @@ export default function OfficerDashboard({
                     {isAdministrator && (
                       <div className="officer-update assignment-controls">
                         <h3>Department and priority</h3>
-                        <div className="assignment-grid">
+                        <div className="assignment-grid department-priority-grid">
                           <label>
                             Department
                             <select
@@ -877,18 +956,6 @@ export default function OfficerDashboard({
                             </select>
                           </label>
                           <label>
-                            Officer
-                            <select
-                              value={draft.assignedOfficerId}
-                              onChange={(event) => updateDraft(report, 'assignedOfficerId', event.target.value)}
-                            >
-                              <option value="">Unassigned</option>
-                              {officers.map((officer) => (
-                                <option key={officer.id} value={officer.id}>{officer.email}</option>
-                              ))}
-                            </select>
-                          </label>
-                          <label>
                             Priority
                             <select
                               value={draft.priority}
@@ -901,14 +968,6 @@ export default function OfficerDashboard({
                         <p className="assignment-summary">
                           Current: {report.departmentName || 'No department'} · {report.assignedOfficerEmail || 'No officer'} · {report.priority || 'Normal'} priority
                         </p>
-                        <button
-                          className="secondary-action"
-                          type="button"
-                          disabled={savingAssignmentId === report.id}
-                          onClick={() => saveAssignment(report)}
-                        >
-                          {savingAssignmentId === report.id ? 'Saving…' : 'Save assignment'}
-                        </button>
                       </div>
                     )}
 
@@ -919,9 +978,36 @@ export default function OfficerDashboard({
                           value={draft.status}
                           onChange={(event) => updateDraft(report, 'status', event.target.value)}
                         >
+                          {!statuses.includes(draft.status) && (
+                            <option value={draft.status} disabled>{draft.status}</option>
+                          )}
                           {statuses.map((status) => <option key={status}>{status}</option>)}
                         </select>
                       </label>
+                      {isAdministrator && (
+                        <div className="officer-update assignment-controls officer-assignment-inline">
+                          <label>
+                            Assign officer
+                            <select
+                              value={draft.assignedOfficerId}
+                              onChange={(event) => updateDraft(report, 'assignedOfficerId', event.target.value)}
+                            >
+                              <option value="">Unassigned</option>
+                              {officers.map((officer) => (
+                                <option key={officer.id} value={officer.id}>{officer.email}</option>
+                              ))}
+                            </select>
+                          </label>
+                          <button
+                            className="secondary-action"
+                            type="button"
+                            disabled={savingAssignmentId === report.id}
+                            onClick={() => saveAssignment(report)}
+                          >
+                            {savingAssignmentId === report.id ? 'Saving…' : 'Save assignment'}
+                          </button>
+                        </div>
+                      )}
                       <label>
                         Note for the citizen (optional)
                         <textarea
@@ -935,18 +1021,20 @@ export default function OfficerDashboard({
                       <button
                         className="submit-button"
                         type="button"
-                        disabled={savingReportId === report.id}
+                        disabled={savingReportId === report.id || !statuses.includes(draft.status)}
                         onClick={() => saveStatus(report)}
                       >
                         {savingReportId === report.id ? 'Saving…' : 'Save status update'}
                       </button>
                     </div>
+                      </div>
+                    </details>
                   </article>
                 )
               })}
             </div>
           )}
-        </section>
+        </section>}
       </main>
 
       <footer className="site-footer"><span>CivicConnect</span><span>Local issues, visible progress.</span></footer>
