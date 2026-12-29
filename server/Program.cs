@@ -15,13 +15,17 @@ if (!string.IsNullOrWhiteSpace(databaseUrl))
 {
     var databaseUri = new Uri(databaseUrl);
     var credentials = databaseUri.UserInfo.Split(':', 2);
+    var isLocalDatabase = databaseUri.Host is "localhost" or "127.0.0.1" or "::1";
     connectionString = new NpgsqlConnectionStringBuilder
     {
         Host = databaseUri.Host,
         Port = databaseUri.IsDefaultPort ? 5432 : databaseUri.Port,
         Database = Uri.UnescapeDataString(databaseUri.AbsolutePath.TrimStart('/')),
         Username = Uri.UnescapeDataString(credentials[0]),
-        Password = Uri.UnescapeDataString(credentials.Length > 1 ? credentials[1] : "")
+        Password = Uri.UnescapeDataString(credentials.Length > 1 ? credentials[1] : ""),
+        // Hosted PostgreSQL providers such as Supabase require TLS.
+        SslMode = isLocalDatabase ? SslMode.Prefer : SslMode.Require,
+        MaxPoolSize = 10
     }.ConnectionString;
 }
 

@@ -5,7 +5,7 @@ The root Dockerfile builds the React client and ASP.NET Core API together. Verce
 ## Before deploying
 
 - Create a Vercel project using the repository root and the Container framework preset. The container runtime is in beta and uses Fluid compute with Active CPU pricing. Review the current plan and usage costs before deploying.
-- Add a hosted PostgreSQL database, for example through a Vercel Marketplace integration. Use its connection URL as `DATABASE_URL`.
+- Create a Supabase project for the hosted PostgreSQL database. In Supabase, open **Connect** and copy the **Session pooler** connection string (port `5432`). Use that value as `DATABASE_URL` in Vercel. The session pooler is the safer choice for Entity Framework Core migrations at startup; do not use the transaction pooler (port `6543`) for the initial migration. Never commit the connection string or paste it into chat, issues or documentation.
 - Create a public Vercel Blob store and connect it to the project. The server expects `BLOB_READ_WRITE_TOKEN` for photo uploads.
 - Set `Database__ApplyMigrations` to `true` for initial database setup. The application applies migrations at startup when this setting is enabled.
 - Set `AdministratorSeed__Email` and `AdministratorSeed__Password` for the initial administrator. Optionally set `OfficerSeed__Email` and `OfficerSeed__Password` for an officer. Existing accounts keep their passwords.
