@@ -3,21 +3,40 @@ using CivicConnect.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Npgsql;
+using System.Diagnostics;
 using System.Security.Claims;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var databaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL");
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+if (!string.IsNullOrWhiteSpace(databaseUrl))
+{
+    var databaseUri = new Uri(databaseUrl);
+    var credentials = databaseUri.UserInfo.Split(':', 2);
+    connectionString = new NpgsqlConnectionStringBuilder
+    {
+        Host = databaseUri.Host,
+        Port = databaseUri.IsDefaultPort ? 5432 : databaseUri.Port,
+        Database = Uri.UnescapeDataString(databaseUri.AbsolutePath.TrimStart('/')),
+        Username = Uri.UnescapeDataString(credentials[0]),
+        Password = Uri.UnescapeDataString(credentials.Length > 1 ? credentials[1] : "")
+    }.ConnectionString;
+}
+
 var webRootPath = builder.Environment.WebRootPath
     ?? Path.Combine(builder.Environment.ContentRootPath, "wwwroot");
-Directory.CreateDirectory(Path.Combine(webRootPath, "uploads"));
+var useVercelBlob = builder.Configuration["Storage:Provider"] == "VercelBlob";
+if (!useVercelBlob)
+    Directory.CreateDirectory(Path.Combine(webRootPath, "uploads"));
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseNpgsql(
-        builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseNpgsql(connectionString));
 
 builder.Services.AddAuthorization();
 
@@ -34,6 +53,9 @@ using (var scope = app.Services.CreateScope())
     var roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
     var userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
     var db = services.GetRequiredService<AppDbContext>();
+
+    if (app.Configuration.GetValue<bool>("Database:ApplyMigrations"))
+        await db.Database.MigrateAsync();
 
     if (!await db.IssueCategories.AnyAsync())
     {
@@ -132,7 +154,13 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+app.UseDefaultFiles();
 app.UseStaticFiles();
+
+app.MapGet("/api/app-config", () => new
+{
+    maxPhotoSizeMb = useVercelBlob ? 4 : 5
+});
 
 app.MapGroup("/api/auth").MapIdentityApi<ApplicationUser>();
 
@@ -1113,10 +1141,11 @@ app.MapPost("/api/reports/with-photo", async Task<IResult> (
         return Results.BadRequest(new { message = "Choose a photo to upload." });
     }
 
-    const long maxPhotoSizeBytes = 5 * 1024 * 1024;
+    var maxPhotoSizeMb = useVercelBlob ? 4 : 5;
+    var maxPhotoSizeBytes = maxPhotoSizeMb * 1024L * 1024;
     if (photo.Length > maxPhotoSizeBytes)
     {
-        return Results.BadRequest(new { message = "The image must be 5 MB or smaller." });
+        return Results.BadRequest(new { message = $"The image must be {maxPhotoSizeMb} MB or smaller." });
     }
 
     var contentType = photo.ContentType.ToLowerInvariant();
@@ -1159,16 +1188,28 @@ app.MapPost("/api/reports/with-photo", async Task<IResult> (
         return Results.BadRequest(new { message = "That file does not appear to be a valid image." });
     }
 
-    var uploadsDirectory = Path.Combine(
-        environment.WebRootPath ?? Path.Combine(environment.ContentRootPath, "wwwroot"),
-        "uploads");
-    Directory.CreateDirectory(uploadsDirectory);
-
     var fileName = $"{Guid.NewGuid():N}{extension}";
-    var filePath = Path.Combine(uploadsDirectory, fileName);
-    await using (var output = File.Create(filePath))
+    string photoPath;
+    if (useVercelBlob)
     {
+        try
+        {
+            photoPath = await UploadToVercelBlob(photo, fileName, contentType, environment.ContentRootPath);
+        }
+        catch (Exception)
+        {
+            return Results.Problem("Photo storage is unavailable. Please try again.", statusCode: 503);
+        }
+    }
+    else
+    {
+        var uploadsDirectory = Path.Combine(
+            environment.WebRootPath ?? Path.Combine(environment.ContentRootPath, "wwwroot"),
+            "uploads");
+        Directory.CreateDirectory(uploadsDirectory);
+        await using var output = File.Create(Path.Combine(uploadsDirectory, fileName));
         await photo.CopyToAsync(output);
+        photoPath = $"/uploads/{fileName}";
     }
 
     var report = new Report
@@ -1180,7 +1221,7 @@ app.MapPost("/api/reports/with-photo", async Task<IResult> (
         AreaName = activeArea.Name,
         Latitude = request.Latitude,
         Longitude = request.Longitude,
-        PhotoPath = $"/uploads/{fileName}",
+        PhotoPath = photoPath,
         Status = "Submitted",
         CreatedAtUtc = DateTime.UtcNow
     };
@@ -1199,7 +1240,23 @@ app.MapPost("/api/reports/with-photo", async Task<IResult> (
     }
     catch
     {
-        File.Delete(filePath);
+        if (useVercelBlob)
+        {
+            try
+            {
+                await RunBlobHelper(environment.ContentRootPath, ["delete", photoPath]);
+            }
+            catch (Exception)
+            {
+                // Preserve the original database error if cleanup also fails.
+            }
+        }
+        else
+        {
+            var uploadsDirectory = Path.Combine(
+                environment.WebRootPath ?? Path.Combine(environment.ContentRootPath, "wwwroot"), "uploads");
+            File.Delete(Path.Combine(uploadsDirectory, fileName));
+        }
         throw;
     }
 
@@ -1210,6 +1267,44 @@ app.MapPost("/api/reports/with-photo", async Task<IResult> (
 .DisableAntiforgery();
 
 app.Run();
+
+static async Task<string> UploadToVercelBlob(
+    IFormFile photo, string fileName, string contentType, string contentRoot)
+{
+    await using var input = photo.OpenReadStream();
+    var result = await RunBlobHelper(contentRoot, ["upload", fileName, contentType], input);
+    if (!Uri.TryCreate(result, UriKind.Absolute, out var uri) || uri.Scheme != "https")
+        throw new InvalidOperationException("Invalid photo URL.");
+    return result;
+}
+
+static async Task<string> RunBlobHelper(string contentRoot, string[] arguments, Stream? input = null)
+{
+    var start = new ProcessStartInfo("node")
+    {
+        RedirectStandardInput = true,
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
+        UseShellExecute = false
+    };
+    start.ArgumentList.Add(Path.Combine(contentRoot, "blob-helper", "storage.mjs"));
+    foreach (var argument in arguments)
+        start.ArgumentList.Add(argument);
+
+    using var process = Process.Start(start)
+        ?? throw new InvalidOperationException("Photo storage could not start.");
+    var output = process.StandardOutput.ReadToEndAsync();
+    var errors = process.StandardError.ReadToEndAsync();
+    if (input is not null)
+        await input.CopyToAsync(process.StandardInput.BaseStream);
+    process.StandardInput.Close();
+    await process.WaitForExitAsync();
+    var result = await output;
+    await errors;
+    if (process.ExitCode != 0)
+        throw new InvalidOperationException("Photo storage failed.");
+    return result.Trim();
+}
 
 
 record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
