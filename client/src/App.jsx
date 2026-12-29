@@ -24,7 +24,6 @@ function App() {
   const [session, setSession] = useState(null)
   const [photoFile, setPhotoFile] = useState(null)
   const [photoPreview, setPhotoPreview] = useState('')
-  const [maxPhotoSizeMb, setMaxPhotoSizeMb] = useState(5)
   const locationRequestRef = useRef(0)
   const [locating, setLocating] = useState(false)
   const [locationMessage, setLocationMessage] = useState('')
@@ -44,15 +43,6 @@ function App() {
   const isOfficer = session?.roles?.some((role) =>
     ['Officer', 'Administrator'].includes(role),
   ) ?? false
-
-  useEffect(() => {
-    fetch('/api/app-config')
-      .then((response) => response.ok ? response.json() : null)
-      .then((config) => {
-        if (config?.maxPhotoSizeMb) setMaxPhotoSizeMb(config.maxPhotoSizeMb)
-      })
-      .catch(() => {})
-  }, [])
 
   const loadReports = useCallback(async () => {
   if (!session?.accessToken) return
@@ -259,10 +249,10 @@ function App() {
       return
     }
 
-    if (selectedFile.size > maxPhotoSizeMb * 1024 * 1024) {
+    if (selectedFile.size > 5 * 1024 * 1024) {
       setPhotoFile(null)
       event.target.value = ''
-      setError(`The image must be ${maxPhotoSizeMb} MB or smaller.`)
+      setError('The image must be 5 MB or smaller.')
       return
     }
 
@@ -543,7 +533,7 @@ function App() {
                   accept="image/jpeg,image/png,image/webp"
                   onChange={handlePhotoChange}
                 />
-                <span className="field-hint">JPG, PNG, or WebP · up to {maxPhotoSizeMb} MB.</span>
+                <span className="field-hint">JPG, PNG, or WebP · up to 5 MB.</span>
                 {photoPreview && (
                   <img className="photo-preview" src={photoPreview} alt="Selected report" />
                 )}
