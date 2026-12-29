@@ -17,6 +17,7 @@ CivicConnect is a community reporting application for submitting local issues an
 - [System architecture and data model](docs/architecture.md)
 - [User guide](docs/user-guide.md)
 - [Functional test report](docs/test-report.md)
+- [Hosting on Vercel](docs/hosting.md)
 
 ## Technology
 
